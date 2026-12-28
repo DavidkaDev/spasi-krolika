@@ -1,16 +1,11 @@
 import * as THREE from 'three';
 import { CFG } from './config';
-import {
-  VEHICLES,
-  createCarrot,
-  createGround,
-  createTree,
-  createVehicle,
-  type VehicleKind,
-} from './models';
+import { VEHICLES, createCarrot, createGround, createTree, createVehicle } from './models';
+import { RoadBuilder, vehicleX, type RowSpec } from './road';
 
 export interface Vehicle {
   mesh: THREE.Mesh;
+  x0: number;
   x: number;
   halfLength: number;
   halfWidth: number;
@@ -18,52 +13,60 @@ export interface Vehicle {
 
 export interface Row {
   index: number;
-  type: 'grass' | 'road';
+  road: boolean;
   group: THREE.Group;
   blocked: Set<number>;
   carrot: { col: number; mesh: THREE.Mesh } | null;
-  /** Скорость со знаком: плюс едет вправо, минус влево. */
   velocity: number;
   vehicles: Vehicle[];
 }
 
-const rand = (min: number, max: number) => min + Math.random() * (max - min);
-const randInt = (min: number, max: number) => Math.floor(rand(min, max + 1));
-const pick = <T>(items: readonly T[]) => items[Math.floor(Math.random() * items.length)];
-const lerp = THREE.MathUtils.lerp;
-
 export const rowZ = (index: number) => -index * CFG.tile;
-export const difficulty = (index: number) => THREE.MathUtils.clamp(index / CFG.hardestRow, 0, 1);
 
 export class World {
   readonly rows = new Map<number, Row>();
-  private next = 0;
-  private roadLeft = 0;
-  private grassLeft = 0;
-  /** Колонка, в которой гарантированно есть проход между деревьями. */
-  private pathCol = 0;
+  private specs = new Map<number, RowSpec>();
+  /** null: ряды присылает сервер. */
+  private builder: RoadBuilder | null = null;
+  /** Ряды, где морковки сейчас нет. */
+  private eaten = new Set<number>();
+  private center = 0;
   private time = 0;
 
   constructor(private scene: THREE.Scene) {}
 
-  reset() {
+  /** Начинает новую дорогу: свою или, если переданы ряды, общую с сервера. */
+  reset(online?: { rows: RowSpec[]; center: number }) {
     for (const row of this.rows.values()) this.scene.remove(row.group);
     this.rows.clear();
-    this.next = -CFG.rowsBehind;
-    this.roadLeft = 0;
-    this.grassLeft = 0;
-    this.pathCol = 0;
-    this.ensure(0);
+    this.specs.clear();
+    this.eaten.clear();
+    this.builder = online ? null : new RoadBuilder();
+    if (online) this.add(online.rows);
+    this.ensure(online?.center ?? 0);
+  }
+
+  add(rows: RowSpec[]) {
+    for (const row of rows) this.specs.set(row.index, row);
+    this.ensure(this.center);
   }
 
   /** Достраивает ряды впереди и убирает те, что остались далеко позади. */
   ensure(center: number) {
-    while (this.next <= center + CFG.rowsAhead) this.addRow(this.next++);
-    for (const [index, row] of this.rows) {
+    this.center = center;
+    const last = center + CFG.rowsAhead;
+    while (this.builder && this.builder.next <= last) {
+      const spec = this.builder.build();
+      this.specs.set(spec.index, spec);
+    }
+    for (const [index, spec] of this.specs) {
       if (index < center - CFG.rowsBehind) {
-        this.scene.remove(row.group);
+        this.specs.delete(index);
+        this.eaten.delete(index);
+        const row = this.rows.get(index);
+        if (row) this.scene.remove(row.group);
         this.rows.delete(index);
-      }
+      } else if (index <= last && !this.rows.has(index)) this.draw(spec);
     }
   }
 
@@ -71,27 +74,50 @@ export class World {
     return Math.abs(col) > CFG.maxCol || (this.rows.get(index)?.blocked.has(col) ?? true);
   }
 
+  /**
+   * Ближайшая безопасная клетка на траве: сначала позади, чтобы не дарить ряды.
+   * Позади всегда последний ряд травы перед дорогой, поэтому выход вперёд открыт.
+   */
+  safeSpot(col: number, row: number) {
+    for (const step of [-1, 1]) {
+      for (let r = row; this.rows.has(r); r += step) {
+        if (this.rows.get(r)!.road) continue;
+        for (let d = 0; d <= CFG.maxCol * 2; d++)
+          for (const c of [col - d, col + d]) if (!this.isBlocked(c, r)) return { col: c, row: r };
+      }
+    }
+    return { col: 0, row: 0 };
+  }
+
   takeCarrot(col: number, index: number) {
-    const row = this.rows.get(index);
-    if (!row?.carrot || row.carrot.col !== col) return false;
-    row.group.remove(row.carrot.mesh);
-    row.carrot = null;
+    if (this.rows.get(index)?.carrot?.col !== col) return false;
+    this.hideCarrot(index);
     return true;
   }
 
-  update(dt: number) {
-    this.time += dt;
-    const loop = CFG.laneHalf * 2;
+  hideCarrot(index: number) {
+    this.eaten.add(index);
+    const row = this.rows.get(index);
+    if (!row?.carrot) return;
+    row.group.remove(row.carrot.mesh);
+    row.carrot = null;
+  }
+
+  growCarrot(index: number) {
+    this.eaten.delete(index);
+    const col = this.specs.get(index)?.carrot ?? null;
+    const row = this.rows.get(index);
+    if (row && !row.carrot && col !== null) this.plant(row, col);
+  }
+
+  /** Машины стоят там, где должны быть в момент time. */
+  update(time: number) {
+    this.time = time;
     for (const row of this.rows.values()) {
-      for (const v of row.vehicles) {
-        v.x += row.velocity * dt;
-        if (v.x > CFG.laneHalf) v.x -= loop;
-        else if (v.x < -CFG.laneHalf) v.x += loop;
-        v.mesh.position.x = v.x;
-      }
+      for (const v of row.vehicles) v.mesh.position.x = v.x = vehicleX(v.x0, row.velocity, time);
       if (row.carrot) {
-        row.carrot.mesh.rotation.y = this.time * 2.2;
-        row.carrot.mesh.position.y = 0.12 + Math.sin(this.time * 3 + row.index) * 0.1;
+        row.carrot.mesh.rotation.y = time * 2.2;
+        row.carrot.mesh.position.y = 0.12 + Math.sin(time * 3 + row.index) * 0.1;
       }
     }
   }
@@ -114,113 +140,41 @@ export class World {
     return null;
   }
 
-  private addRow(index: number) {
-    let type: Row['type'] = 'grass';
-    if (index > 2) {
-      if (this.roadLeft === 0 && this.grassLeft === 0) {
-        const lanes = Math.round(lerp(CFG.lanesEasy, CFG.lanesHard, difficulty(index)));
-        this.roadLeft = randInt(1, lanes);
-        this.grassLeft = randInt(1, 2);
-      }
-      if (this.roadLeft > 0) {
-        type = 'road';
-        this.roadLeft--;
-      } else this.grassLeft--;
-    }
-
+  private draw(spec: RowSpec) {
+    const { index, road, velocity } = spec;
     const group = new THREE.Group();
     group.position.z = rowZ(index);
-    const row: Row = {
-      index,
-      type,
-      group,
-      blocked: new Set(),
-      carrot: null,
-      velocity: 0,
-      vehicles: [],
-    };
+    group.add(createGround(road ? 'road' : index % 2 === 0 ? 'grassA' : 'grassB', spec.dashes));
+    const row: Row = { index, road, group, velocity, blocked: new Set(), carrot: null, vehicles: [] };
 
-    if (type === 'road') this.fillRoad(row);
-    else this.fillGrass(row);
-
-    if (index > 1 && Math.random() < CFG.carrotChance) {
-      const free: number[] = [];
-      for (let c = -CFG.maxCol + 1; c < CFG.maxCol; c++) if (!row.blocked.has(c)) free.push(c);
-      const col = pick(free);
-      const carrot = createCarrot();
-      carrot.position.x = col * CFG.tile;
-      group.add(carrot);
-      row.carrot = { col, mesh: carrot };
+    for (const { col, variant, turn, scale } of spec.trees) {
+      const tree = createTree(variant);
+      tree.position.x = col * CFG.tile;
+      tree.rotation.y = turn;
+      tree.scale.setScalar(scale);
+      group.add(tree);
+      if (Math.abs(col) <= CFG.maxCol) row.blocked.add(col);
     }
 
+    for (const { kind, paint, x: x0 } of spec.vehicles) {
+      const { length, width, colors } = VEHICLES[kind];
+      const mesh = createVehicle(kind, colors[paint % colors.length]);
+      if (velocity < 0) mesh.rotation.y = Math.PI;
+      const x = vehicleX(x0, velocity, this.time);
+      mesh.position.set(x, -0.06, 0);
+      group.add(mesh);
+      row.vehicles.push({ mesh, x0, x, halfLength: length / 2, halfWidth: width / 2 });
+    }
+
+    if (spec.carrot !== null && !this.eaten.has(index)) this.plant(row, spec.carrot);
     this.rows.set(index, row);
     this.scene.add(group);
   }
 
-  private fillGrass(row: Row) {
-    const { index, group } = row;
-    group.add(createGround(index % 2 === 0 ? 'grassA' : 'grassB', false));
-
-    // Проход плавно смещается, а все клетки между старой и новой колонкой остаются свободными.
-    const from = this.pathCol;
-    if (index > 0)
-      this.pathCol = THREE.MathUtils.clamp(from + randInt(-2, 2), -CFG.maxCol + 1, CFG.maxCol - 1);
-    const lo = Math.min(from, this.pathCol);
-    const hi = Math.max(from, this.pathCol);
-
-    for (let col = -15; col <= 15; col++) {
-      const outside = Math.abs(col) > CFG.maxCol;
-      let chance = outside ? 0.5 : 0.2;
-      if (!outside && col >= lo && col <= hi) chance = 0;
-      if (!outside && index >= 0 && index <= 2) chance = 0;
-      if (index < 0) chance = outside || index < -3 ? 0.75 : 0;
-      if (Math.random() >= chance) continue;
-      const tree = createTree(pick([0, 1, 1, 2]));
-      tree.position.x = col * CFG.tile;
-      tree.rotation.y = rand(0, Math.PI * 2);
-      tree.scale.setScalar(rand(0.85, 1.1));
-      group.add(tree);
-      if (!outside) row.blocked.add(col);
-    }
-  }
-
-  private fillRoad(row: Row) {
-    const { index, group } = row;
-    const d = difficulty(index);
-    // Разметка нужна только между двумя полосами одной дороги.
-    group.add(createGround('road', this.roadLeft > 0));
-
-    const speed = rand(CFG.speedMin, CFG.speedMax) + d * CFG.speedBonus;
-    const dir = Math.random() < 0.5 ? -1 : 1;
-    row.velocity = speed * dir;
-
-    const kinds: VehicleKind[] =
-      speed > 9
-        ? ['car', 'sport', 'sport', 'taxi', 'van']
-        : ['car', 'car', 'taxi', 'van', 'truck', 'bus'];
-    const minGap = CFG.gapBase + speed * CFG.gapPerSpeed;
-    const extra = lerp(CFG.gapExtraEasy, CFG.gapExtraHard, d);
-    const loop = CFG.laneHalf * 2;
-    const shift = rand(0, loop);
-
-    let cursor = 0;
-    for (;;) {
-      const kind = pick(kinds);
-      const spec = VEHICLES[kind];
-      if (cursor + spec.length + minGap > loop) break;
-      const mesh = createVehicle(kind, pick(spec.colors));
-      if (dir < 0) mesh.rotation.y = Math.PI;
-      mesh.position.y = -0.06;
-      const x = ((cursor + spec.length / 2 + shift) % loop) - CFG.laneHalf;
-      mesh.position.x = x;
-      group.add(mesh);
-      row.vehicles.push({
-        mesh,
-        x,
-        halfLength: spec.length / 2,
-        halfWidth: spec.width / 2,
-      });
-      cursor += spec.length + minGap + rand(0, extra);
-    }
+  private plant(row: Row, col: number) {
+    const mesh = createCarrot();
+    mesh.position.x = col * CFG.tile;
+    row.group.add(mesh);
+    row.carrot = { col, mesh };
   }
 }

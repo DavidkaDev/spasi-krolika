@@ -22,7 +22,7 @@ const go = (...args) => {
 };
 
 const args = process.argv.slice(2);
-if (args[0] === 'test') go('test', './...');
+if (args[0] === 'test' && args.length === 1) go('test', './...');
 else if (args.length) go(...args);
 else {
   const binary = `${cwd}bin/${process.platform === 'win32' ? 'server.exe' : 'server'}`;

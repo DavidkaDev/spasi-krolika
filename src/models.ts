@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import balance from '../server/balance.json';
 import { CFG } from './config';
 
 /**
@@ -138,13 +139,14 @@ const builders = {
 
 export type VehicleKind = keyof typeof builders;
 
+/** Размеры машин общие с сервером, цвета нужны только здесь. */
 export const VEHICLES: Record<VehicleKind, { length: number; width: number; colors: number[] }> = {
-  car: { length: 2.7, width: 1.3, colors: [0xe4483b, 0x2f7de1, 0xf4f1ea, 0x35a887, 0xef8a2c] },
-  taxi: { length: 2.8, width: 1.3, colors: [0xffc21a] },
-  sport: { length: 2.9, width: 1.34, colors: [0xd81f45, 0x6a3de8, 0x14b8a6] },
-  van: { length: 3.3, width: 1.36, colors: [0x4e9fd1, 0xe8734a, 0x7a9a3b] },
-  truck: { length: 5.5, width: 1.42, colors: [0x2563b8, 0xc93a2e, 0x2f8f5b] },
-  bus: { length: 6, width: 1.42, colors: [0xe03e36, 0x2f74c0, 0xf0a21c] },
+  car: { ...balance.vehicles.car, colors: [0xe4483b, 0x2f7de1, 0xf4f1ea, 0x35a887, 0xef8a2c] },
+  taxi: { ...balance.vehicles.taxi, colors: [0xffc21a] },
+  sport: { ...balance.vehicles.sport, colors: [0xd81f45, 0x6a3de8, 0x14b8a6] },
+  van: { ...balance.vehicles.van, colors: [0x4e9fd1, 0xe8734a, 0x7a9a3b] },
+  truck: { ...balance.vehicles.truck, colors: [0x2563b8, 0xc93a2e, 0x2f8f5b] },
+  bus: { ...balance.vehicles.bus, colors: [0xe03e36, 0x2f74c0, 0xf0a21c] },
 };
 
 const cache = new Map<string, THREE.BufferGeometry>();
@@ -235,11 +237,87 @@ export function createGround(kind: 'grassA' | 'grassB' | 'road', dashes: boolean
   );
 }
 
+// ---------- Костюмы ----------
+
+const GOLD = 0xffc93c;
+
+/** Воротник вокруг шеи: у каждого костюма свой цвет. */
+const collar = (color: number, thick = 0.085) =>
+  paint(new THREE.TorusGeometry(0.27, thick, 8, 18).rotateX(Math.PI / 2 - 0.35), color, [0, 0.73, -0.13]);
+
+/** Плащ лежит на спине и спускается к хвосту. */
+const cape = (color: number, width: number, length: number) =>
+  paint(new RoundedBoxGeometry(width, 0.07, length, 2, 0.03).rotateX(0.5), color, [0, 0.82, 0.42]);
+
+/** Купол шапки между ушами. */
+const dome = (color: number, size: Vec3, pos: Vec3) =>
+  paint(new THREE.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), color, pos, size);
+
+/** Детали поверх кролика. Ключи совпадают с server/costumes.json. */
+const COSTUMES: Record<string, () => THREE.BufferGeometry[]> = {
+  // Красный шарф: кролика хорошо видно среди машин.
+  classic: () => [collar(0xe5383b), soft([0.16, 0.34, 0.08], 0xe5383b, [0.27, 0.6, 0.12], 0.03)],
+
+  cap: () => [
+    collar(0x2f7de1, 0.06),
+    dome(0x2f7de1, [0.34, 0.24, 0.34], [0, 1.13, -0.3]),
+    soft([0.44, 0.05, 0.34], 0x1f5fb5, [0, 1.15, -0.68], 0.02),
+    ball([0.05, 0.04, 0.05], 0xffffff, [0, 1.38, -0.3]),
+  ],
+
+  builder: () => [
+    ball([0.43, 0.41, 0.42], 0xff7a1a, [0, 0.52, 0.12]),
+    paint(new THREE.TorusGeometry(0.42, 0.035, 6, 24), 0xf4f1b0, [0, 0.52, 0.12]),
+    dome(0xffd21f, [0.37, 0.3, 0.38], [0, 1.12, -0.28]),
+    paint(new THREE.CylinderGeometry(0.44, 0.44, 0.05, 20), 0xffd21f, [0, 1.13, -0.3]),
+    soft([0.09, 0.08, 0.66], 0xe8b400, [0, 1.38, -0.28], 0.03),
+  ],
+
+  hero: () => [
+    cape(0xe02f3a, 0.66, 0.92),
+    collar(GOLD, 0.06),
+    // Маска: полоса вокруг глаз.
+    paint(new THREE.CylinderGeometry(0.365, 0.365, 0.15, 20, 1, false), 0x2a50c8, [0, 1.02, -0.26]),
+    ball([0.075, 0.075, 0.03], 0xffffff, [-0.15, 1.02, -0.6]),
+    ball([0.075, 0.075, 0.03], 0xffffff, [0.15, 1.02, -0.6]),
+    ball([0.035, 0.05, 0.02], 0x2a2430, [-0.15, 1.02, -0.63]),
+    ball([0.035, 0.05, 0.02], 0x2a2430, [0.15, 1.02, -0.63]),
+  ],
+
+  astronaut: () => [
+    ball([0.44, 0.44, 0.45], 0xdfe6ee, [0, 0.52, 0.12]),
+    collar(0x8794a3, 0.1),
+    soft([0.5, 0.5, 0.26], 0xf7f9fb, [0, 0.78, 0.46], 0.08),
+    soft([0.13, 0.42, 0.13], 0xff7a1a, [-0.17, 0.8, 0.62], 0.05),
+    soft([0.13, 0.42, 0.13], 0xff7a1a, [0.17, 0.8, 0.62], 0.05),
+    box([0.03, 0.4, 0.03], 0x8794a3, [0.2, 1.15, 0.42]),
+    ball([0.06, 0.06, 0.06], 0xe5383b, [0.2, 1.38, 0.42]),
+  ],
+
+  king: () => [
+    cape(0x7b2cbf, 0.74, 0.95),
+    paint(new RoundedBoxGeometry(0.8, 0.1, 0.13, 2, 0.04).rotateX(0.5), 0xffffff, [0, 0.6, 0.83]),
+    collar(0xffffff, 0.11),
+    paint(new THREE.CylinderGeometry(0.25, 0.23, 0.16, 18), GOLD, [0, 1.31, -0.3]),
+    ...[0, 1, 2, 3, 4, 5].flatMap((i) => {
+      const a = (i / 6) * Math.PI * 2;
+      const [x, z] = [Math.sin(a) * 0.21, -0.3 - Math.cos(a) * 0.21];
+      return [
+        paint(new THREE.ConeGeometry(0.075, 0.2, 6), GOLD, [x, 1.46, z]),
+        ball([0.035, 0.035, 0.035], 0xe5383b, [x, 1.56, z]),
+      ];
+    }),
+  ],
+};
+
 // ---------- Кролик ----------
 
-export function createRabbit() {
-  const FUR = 0xfbf7f0;
-  const SHADE = 0xe9dfd3;
+/** shadow: тень рисуется отдельным проходом, поэтому у чужих кроликов её нет. */
+export function createRabbit(shadow = true) {
+  // Мех белый в геометрии, а цвет даёт свой материал: так кролика можно покрасить в любой цвет.
+  const fur = paintMaterial.clone();
+  const FUR = 0xffffff;
+  const SHADE = 0xede7e0;
   const PINK = 0xf59bab;
   const DARK = 0x2a2430;
 
@@ -251,36 +329,54 @@ export function createRabbit() {
   // Кролик смотрит в сторону -Z (вперёд).
   body.add(
     mesh(
-      merge([
+      cached('rabbit', () => [
         ball([0.4, 0.42, 0.5], FUR, [0, 0.5, 0.12]),
         ball([0.36, 0.34, 0.34], FUR, [0, 0.95, -0.26]),
-        ball([0.17, 0.17, 0.17], 0xffffff, [0, 0.52, 0.62]),
-        ball([0.2, 0.13, 0.12], 0xffffff, [0, 0.86, -0.54]),
-        ball([0.06, 0.045, 0.05], PINK, [0, 0.93, -0.66]),
-        ball([0.055, 0.075, 0.05], DARK, [-0.19, 1.02, -0.52]),
-        ball([0.055, 0.075, 0.05], DARK, [0.19, 1.02, -0.52]),
         ball([0.13, 0.09, 0.2], SHADE, [-0.2, 0.1, -0.22]),
         ball([0.13, 0.09, 0.2], SHADE, [0.2, 0.1, -0.22]),
         ball([0.15, 0.13, 0.28], SHADE, [-0.27, 0.13, 0.26]),
         ball([0.15, 0.13, 0.28], SHADE, [0.27, 0.13, 0.26]),
-        // Красный шарф: кролика хорошо видно среди машин.
-        paint(new THREE.TorusGeometry(0.27, 0.085, 8, 18).rotateX(Math.PI / 2 - 0.35), 0xe5383b, [0, 0.73, -0.13]),
-        soft([0.16, 0.34, 0.08], 0xe5383b, [0.27, 0.6, 0.12], 0.03),
       ]),
+      shadow,
     ),
   );
 
-  const earGeo = merge([
+  // Мордочка и хвост не красятся: они лежат в одной геометрии с костюмом.
+  const face = () => [
+    ball([0.17, 0.17, 0.17], 0xffffff, [0, 0.52, 0.62]),
+    ball([0.2, 0.13, 0.12], 0xffffff, [0, 0.86, -0.54]),
+    ball([0.06, 0.045, 0.05], PINK, [0, 0.93, -0.66]),
+    ...[-0.19, 0.19].flatMap((x) => [
+      ball([0.08, 0.1, 0.05], 0xffffff, [x, 1.02, -0.505]),
+      ball([0.055, 0.075, 0.05], DARK, [x, 1.02, -0.525]),
+    ]),
+  ];
+
+  const earGeo = cached('rabbit-ear', () => [
     ball([0.1, 0.38, 0.07], FUR, [0, 0.34, 0]),
     ball([0.055, 0.28, 0.04], PINK, [0, 0.34, -0.045]),
   ]);
   const ears = [-1, 1].map((side) => {
-    const ear = mesh(earGeo);
+    const ear = mesh(earGeo, shadow);
     ear.position.set(side * 0.15, 1.2, -0.2);
     ear.rotation.z = -side * 0.14;
     body.add(ear);
     return ear;
   });
 
-  return { root, body, ears };
+  const costume = new THREE.Mesh(undefined, paintMaterial);
+  costume.castShadow = shadow;
+  costume.receiveShadow = true;
+  body.add(costume);
+  const wear = (id: string) => {
+    const build = COSTUMES[id] ?? COSTUMES.classic;
+    costume.geometry = cached(`costume-${id}`, () => [...face(), ...build()]);
+  };
+  wear('classic');
+
+  for (const part of [body.children[0], ...ears]) (part as THREE.Mesh).material = fur;
+  const paintFur = (color: string) => fur.color.set(color);
+  paintFur('#fbf7f0');
+
+  return { root, body, ears, wear, paint: paintFur, dispose: () => fur.dispose() };
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CFG } from './config';
+import { createLabel, disposeLabel } from './label';
 import { createRabbit } from './models';
 import { rowZ } from './world';
 
@@ -17,7 +18,7 @@ export class Rabbit {
   row = 0;
   hopping = false;
 
-  private readonly model = createRabbit();
+  private readonly model;
   private readonly from = new THREE.Vector2();
   private readonly to = new THREE.Vector2();
   private t = 0;
@@ -26,13 +27,48 @@ export class Rabbit {
   private landing = 0;
   private readonly fling = new THREE.Vector3();
   private dead = false;
+  private label: THREE.Sprite | null = null;
 
-  constructor(scene: THREE.Scene) {
+  constructor(private scene: THREE.Scene, shadow = true) {
+    this.model = createRabbit(shadow);
     scene.add(this.model.root);
+  }
+
+  get root() {
+    return this.model.root;
   }
 
   get position() {
     return this.model.root.position;
+  }
+
+  wear(costume: string) {
+    this.model.wear(costume);
+  }
+
+  paint(color: string) {
+    this.model.paint(color);
+  }
+
+  /** Ник над головой; null убирает его. */
+  setName(name: string | null, color: string) {
+    if (this.label) {
+      this.root.remove(this.label);
+      disposeLabel(this.label);
+    }
+    this.label = name ? createLabel(name, color) : null;
+    if (this.label) this.root.add(this.label);
+  }
+
+  dispose() {
+    this.setName(null, '');
+    this.scene.remove(this.root);
+    this.model.dispose();
+  }
+
+  /** Поворачивает кролика на месте: в магазине он крутится в примерке. */
+  turn(angle: number) {
+    this.yaw += angle;
   }
 
   reset() {
@@ -43,10 +79,20 @@ export class Rabbit {
     this.model.root.rotation.set(0, 0, 0);
     this.model.body.scale.set(1, 1, 1);
     this.model.body.rotation.set(0, 0, 0);
+    if (this.label) this.label.visible = true;
+  }
+
+  /** Ставит живого кролика в клетку. */
+  place(col: number, row: number, dir: Direction = 'up') {
+    this.reset();
+    this.yaw = this.root.rotation.y = STEP[dir].yaw;
+    this.col = col;
+    this.row = row;
+    this.position.set(col * CFG.tile, 0, rowZ(row));
   }
 
   /** Прыжок в соседнюю клетку; если она занята, кролик подпрыгивает на месте. */
-  hop(dir: Direction, blocked: boolean) {
+  hop(dir: Direction, blocked: boolean, expected?: { col: number; row: number }) {
     const step = STEP[dir];
     this.yaw = step.yaw;
     this.from.set(this.position.x, this.position.z);
@@ -54,6 +100,9 @@ export class Rabbit {
       this.col += step.col;
       this.row += step.row;
     }
+    // Пропустили прыжок другого игрока: ставим его сразу на место.
+    if (expected && (this.dead || this.col !== expected.col || this.row !== expected.row))
+      return this.place(expected.col, expected.row, dir);
     this.to.set(this.col * CFG.tile, rowZ(this.row));
     this.t = 0;
     this.hopping = true;
@@ -62,6 +111,7 @@ export class Rabbit {
   /** Машина отбрасывает кролика в сторону своего движения. */
   hit(velocity: number) {
     this.dead = true;
+    if (this.label) this.label.visible = false;
     this.hopping = false;
     this.fling.set(velocity * 0.9, 9, 3);
   }

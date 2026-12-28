@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -24,7 +25,8 @@ func newServer(t *testing.T, path string) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return newHandler(store, t.TempDir())
+	world := newWorld(1, func(id int64, g Game) error { return store.SaveGame(context.Background(), id, g) })
+	return newHandler(store, world, t.TempDir())
 }
 
 func call(t *testing.T, h http.Handler, method, path, token string, body any, want int) response {
@@ -54,7 +56,7 @@ func TestLoginAndGames(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "t.db")
 	h := newServer(t, path)
 
-	in := call(t, h, "POST", "/api/login", "", map[string]any{"name": "  Саша   К ", "best": 12}, 200)
+	in := call(t, h, "POST", "/api/login", "", map[string]any{"pin": testPin, "name": "  Саша   К ", "best": 12}, 200)
 	if in.Player.Name != "Саша К" || in.Player.Best != 12 || in.Player.Games != 0 {
 		t.Fatalf("unexpected player %+v", in.Player)
 	}
@@ -71,7 +73,7 @@ func TestLoginAndGames(t *testing.T) {
 	}
 
 	// Тот же игрок с другого устройства, регистр не важен.
-	again := call(t, h, "POST", "/api/login", "", map[string]any{"name": "саша к"}, 200)
+	again := call(t, h, "POST", "/api/login", "", map[string]any{"pin": testPin, "name": "саша к"}, 200)
 	if again.Player.Best != 30 || again.Player.Name != "Саша К" || again.Token == in.Token {
 		t.Fatalf("unexpected second login %+v", again)
 	}
@@ -84,8 +86,8 @@ func TestLoginAndGames(t *testing.T) {
 
 func TestPlayersAreSeparate(t *testing.T) {
 	h := newServer(t, filepath.Join(t.TempDir(), "t.db"))
-	a := call(t, h, "POST", "/api/login", "", map[string]any{"name": "Аня"}, 200)
-	b := call(t, h, "POST", "/api/login", "", map[string]any{"name": "Боря"}, 200)
+	a := call(t, h, "POST", "/api/login", "", map[string]any{"pin": testPin, "name": "Аня"}, 200)
+	b := call(t, h, "POST", "/api/login", "", map[string]any{"pin": testPin, "name": "Боря"}, 200)
 	call(t, h, "POST", "/api/games", a.Token, game(1, 9, 0, 9000), 200)
 	if me := call(t, h, "GET", "/api/me", b.Token, nil, 200); me.Player.Best != 0 || me.Player.Games != 0 {
 		t.Fatalf("leaked stats %+v", me.Player)
@@ -95,9 +97,9 @@ func TestPlayersAreSeparate(t *testing.T) {
 func TestRejects(t *testing.T) {
 	h := newServer(t, filepath.Join(t.TempDir(), "t.db"))
 	for _, name := range []string{"", " ", "Я", strings.Repeat("а", 21), "<b>x</b>", "a\u0000b"} {
-		call(t, h, "POST", "/api/login", "", map[string]any{"name": name}, 400)
+		call(t, h, "POST", "/api/login", "", map[string]any{"pin": testPin, "name": name}, 400)
 	}
-	in := call(t, h, "POST", "/api/login", "", map[string]any{"name": "Кот"}, 200)
+	in := call(t, h, "POST", "/api/login", "", map[string]any{"pin": testPin, "name": "Кот"}, 200)
 	call(t, h, "POST", "/api/games", in.Token, game(1, 500, 0, 3000), 400)
 	call(t, h, "POST", "/api/games", in.Token, game(2, -1, 0, 3000), 400)
 	call(t, h, "POST", "/api/games", in.Token, Game{ID: "x", DurationMs: 1}, 400)

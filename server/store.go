@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS games (
 	duration_ms INTEGER NOT NULL,
 	played_at   INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS players_by_best ON players(best DESC);
 CREATE INDEX IF NOT EXISTS games_by_player ON games(player_id, played_at DESC);
 `
 
@@ -52,6 +53,12 @@ type Player struct {
 	Games   int    `json:"games"`
 	Carrots int    `json:"carrots"`
 	Recent  []Game `json:"recent"`
+	// Balance: морковки, которые ещё можно потратить.
+	Balance int      `json:"balance"`
+	Owned   []string `json:"owned"`
+	Costume string   `json:"costume"`
+	Color   string   `json:"color"`
+	HasPin  bool     `json:"hasPin"`
 }
 
 type Store struct{ db *sql.DB }
@@ -69,40 +76,89 @@ func openStore(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	return &Store{db}, nil
+	s := &Store{db}
+	if err := errors.Join(s.migrateShop(), s.migratePin()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// Login находит игрока по имени (без учёта регистра) или создаёт нового.
+// Login проверяет PIN и открывает вход с нового устройства. Свободное имя создаёт игрока.
 // guestBest переносит рекорд, поставленный до ввода имени.
-func (s *Store) Login(ctx context.Context, name string, guestBest int) (string, int64, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+func (s *Store) Login(ctx context.Context, name, pin string, guestBest int) (string, int64, error) {
+	if !pinRe.MatchString(pin) {
+		return "", 0, errPinShape
+	}
+	key := strings.ToLower(name)
+	id, err := s.playerByName(ctx, key)
+	if errors.Is(err, errNoPlayer) {
+		if err := checkNewPin(pin); err != nil {
+			return "", 0, err
+		}
+		salt, hash, err := newPinHash(pin)
+		if err != nil {
+			return "", 0, err
+		}
+		err = s.db.QueryRowContext(ctx, `
+			INSERT INTO players (name, name_key, best, created_at, pin_salt, pin_hash)
+			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (name_key) DO NOTHING RETURNING id`,
+			name, key, guestBest, time.Now().UnixMilli(), salt, hash).Scan(&id)
+		if err == nil {
+			return s.openSession(ctx, id)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", 0, err
+		}
+		// Имя только что занял кто-то другой: дальше как обычный вход.
+		if id, err = s.playerByName(ctx, key); err != nil {
+			return "", 0, err
+		}
+	} else if err != nil {
 		return "", 0, err
 	}
-	defer tx.Rollback()
 
-	now := time.Now().UnixMilli()
+	if err := s.verifyPin(ctx, id, pin); err != nil {
+		return "", 0, err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE players SET best = max(best, ?) WHERE id = ?`, guestBest, id); err != nil {
+		return "", 0, err
+	}
+	return s.openSession(ctx, id)
+}
+
+func (s *Store) playerByName(ctx context.Context, key string) (int64, error) {
 	var id int64
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO players (name, name_key, best, created_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT (name_key) DO UPDATE SET best = max(best, excluded.best)
-		RETURNING id`, name, strings.ToLower(name), guestBest, now).Scan(&id)
-	if err != nil {
-		return "", 0, err
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM players WHERE name_key = ?`, key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, errNoPlayer
 	}
+	return id, err
+}
 
+// HasPin сообщает, задан ли PIN у игрока с таким именем.
+func (s *Store) HasPin(ctx context.Context, name string) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx,
+		`SELECT pin_hash <> '' FROM players WHERE name_key = ?`, strings.ToLower(name)).Scan(&has)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, errNoPlayer
+	}
+	return has, err
+}
+
+func (s *Store) openSession(ctx context.Context, id int64) (string, int64, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", 0, err
 	}
 	token := hex.EncodeToString(raw)
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO sessions (token, player_id, created_at) VALUES (?, ?, ?)`, token, id, now); err != nil {
-		return "", 0, err
-	}
-	return token, id, tx.Commit()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO sessions (token, player_id, created_at) VALUES (?, ?, ?)`, token, id, time.Now().UnixMilli())
+	return token, id, err
 }
 
 func (s *Store) PlayerByToken(ctx context.Context, token string) (int64, error) {
@@ -142,13 +198,17 @@ func (s *Store) SaveGame(ctx context.Context, playerID int64, g Game) error {
 func (s *Store) Player(ctx context.Context, id int64) (*Player, error) {
 	p := &Player{Recent: []Game{}}
 	err := s.db.QueryRowContext(ctx, `
-		SELECT p.name, p.best, count(g.id), coalesce(sum(g.carrots), 0)
+		SELECT p.name, p.best, p.pin_hash <> '', count(g.id), coalesce(sum(g.carrots), 0)
 		FROM players p LEFT JOIN games g ON g.player_id = p.id
-		WHERE p.id = ? GROUP BY p.id`, id).Scan(&p.Name, &p.Best, &p.Games, &p.Carrots)
+		WHERE p.id = ? GROUP BY p.id`, id).Scan(&p.Name, &p.Best, &p.HasPin, &p.Games, &p.Carrots)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNoPlayer
 	}
 	if err != nil {
+		return nil, err
+	}
+
+	if err := s.loadShop(ctx, id, p); err != nil {
 		return nil, err
 	}
 

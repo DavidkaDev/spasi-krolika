@@ -1,0 +1,244 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"math"
+	"math/rand/v2"
+)
+
+// Правила дороги общие для сервера и игры: игра импортирует этот же файл.
+//
+//go:embed balance.json
+var balanceJSON []byte
+
+type size struct{ Length, Width float64 }
+
+var cfg = func() (c struct {
+	Tile, HopTime, RabbitHalfX, RabbitHalfZ    float64
+	MaxCol, RowsBehind, MaxRetreat, HardestRow int
+	SpeedMin, SpeedMax, SpeedBonus             float64
+	LanesEasy, LanesHard, GapBase, GapPerSpeed float64
+	GapExtraEasy, GapExtraHard, LaneHalf       float64
+	CarrotChance, ReviveSeconds                float64
+	MaxRevives                                 int
+	Vehicles                                   map[string]size
+}) {
+	if err := json.Unmarshal(balanceJSON, &c); err != nil {
+		panic(err)
+	}
+	return c
+}()
+
+type Vehicle struct {
+	Kind  string  `json:"kind"`
+	Paint int     `json:"paint"`
+	X     float64 `json:"x"`
+
+	halfLength, halfWidth float64
+}
+
+type Tree struct {
+	Col     int     `json:"col"`
+	Variant int     `json:"variant"`
+	Turn    float64 `json:"turn"`
+	Scale   float64 `json:"scale"`
+}
+
+// Row описывает ряд целиком. Машина в момент t стоит в точке X + Velocity*t по кругу,
+// поэтому движение машин по сети не передаётся.
+type Row struct {
+	Index    int       `json:"index"`
+	Road     bool      `json:"road"`
+	Dashes   bool      `json:"dashes"`
+	Velocity float64   `json:"velocity"`
+	Vehicles []Vehicle `json:"vehicles"`
+	Trees    []Tree    `json:"trees"`
+	Carrot   *int      `json:"carrot"`
+
+	blocked map[int]bool
+	// carrotBack: когда съеденная морковка вырастет снова; 0, если она на месте.
+	carrotBack float64
+}
+
+// Road строит бесконечную дорогу ряд за рядом. Те же правила в src/road.ts.
+type Road struct {
+	rnd                 *rand.Rand
+	rows                map[int]*Row
+	next                int
+	roadLeft, grassLeft int
+	pathCol             int
+}
+
+func newRoad(seed uint64) *Road {
+	return &Road{rnd: rand.New(rand.NewPCG(seed, 1)), rows: map[int]*Row{}, next: -cfg.RowsBehind}
+}
+
+func (r *Road) between(lo, hi float64) float64 { return lo + r.rnd.Float64()*(hi-lo) }
+func (r *Road) intBetween(lo, hi int) int      { return lo + r.rnd.IntN(hi-lo+1) }
+func lerp(a, b, t float64) float64             { return a + (b-a)*t }
+func round3(v float64) float64                 { return math.Round(v*1000) / 1000 }
+
+func difficulty(index int) float64 {
+	return min(1, max(0, float64(index)/float64(cfg.HardestRow)))
+}
+
+func (r *Road) ensure(last int) {
+	for ; r.next <= last; r.next++ {
+		r.rows[r.next] = r.build(r.next)
+	}
+}
+
+func (r *Road) build(index int) *Row {
+	row := &Row{Index: index, Vehicles: []Vehicle{}, Trees: []Tree{}, blocked: map[int]bool{}}
+	if index > 2 {
+		if r.roadLeft == 0 && r.grassLeft == 0 {
+			lanes := int(math.Round(lerp(cfg.LanesEasy, cfg.LanesHard, difficulty(index))))
+			r.roadLeft, r.grassLeft = r.intBetween(1, lanes), r.intBetween(1, 2)
+		}
+		if r.roadLeft > 0 {
+			row.Road = true
+			r.roadLeft--
+		} else {
+			r.grassLeft--
+		}
+	}
+	if row.Road {
+		r.fillRoad(row)
+	} else {
+		r.fillGrass(row)
+	}
+
+	if index > 1 && r.rnd.Float64() < cfg.CarrotChance {
+		free := []int{}
+		for c := -cfg.MaxCol + 1; c < cfg.MaxCol; c++ {
+			if !row.blocked[c] {
+				free = append(free, c)
+			}
+		}
+		col := free[r.rnd.IntN(len(free))]
+		row.Carrot = &col
+	}
+	return row
+}
+
+func (r *Road) fillGrass(row *Row) {
+	index := row.Index
+	// Проход плавно смещается, а клетки между старой и новой колонкой остаются свободными.
+	from := r.pathCol
+	if index > 0 {
+		r.pathCol = min(cfg.MaxCol-1, max(-cfg.MaxCol+1, from+r.intBetween(-2, 2)))
+	}
+	lo, hi := min(from, r.pathCol), max(from, r.pathCol)
+
+	for col := -15; col <= 15; col++ {
+		outside := col < -cfg.MaxCol || col > cfg.MaxCol
+		chance := 0.2
+		if outside {
+			chance = 0.5
+		} else if (col >= lo && col <= hi) || (index >= 0 && index <= 2) {
+			chance = 0
+		}
+		if index < 0 {
+			chance = 0
+			if outside || index < -3 {
+				chance = 0.75
+			}
+		}
+		if r.rnd.Float64() >= chance {
+			continue
+		}
+		row.Trees = append(row.Trees, Tree{
+			Col: col, Variant: []int{0, 1, 1, 2}[r.rnd.IntN(4)],
+			Turn: round3(r.between(0, 2*math.Pi)), Scale: round3(r.between(0.85, 1.1)),
+		})
+		if !outside {
+			row.blocked[col] = true
+		}
+	}
+}
+
+func (r *Road) fillRoad(row *Row) {
+	d := difficulty(row.Index)
+	// Разметка нужна только между двумя полосами одной дороги.
+	row.Dashes = r.roadLeft > 0
+	speed := round3(r.between(cfg.SpeedMin, cfg.SpeedMax) + d*cfg.SpeedBonus)
+	row.Velocity = speed
+	if r.rnd.IntN(2) == 0 {
+		row.Velocity = -speed
+	}
+
+	kinds := []string{"car", "car", "taxi", "van", "truck", "bus"}
+	if speed > 9 {
+		kinds = []string{"car", "sport", "sport", "taxi", "van"}
+	}
+	minGap := cfg.GapBase + speed*cfg.GapPerSpeed
+	extra := lerp(cfg.GapExtraEasy, cfg.GapExtraHard, d)
+	loop := cfg.LaneHalf * 2
+	shift := r.between(0, loop)
+	for cursor := 0.0; ; {
+		kind := kinds[r.rnd.IntN(len(kinds))]
+		length := cfg.Vehicles[kind].Length
+		if cursor+length+minGap > loop {
+			return
+		}
+		row.Vehicles = append(row.Vehicles, Vehicle{
+			Kind: kind, Paint: r.rnd.IntN(60), X: round3(math.Mod(cursor+length/2+shift, loop) - cfg.LaneHalf),
+			halfLength: length / 2, halfWidth: cfg.Vehicles[kind].Width / 2,
+		})
+		cursor += length + minGap + r.between(0, extra)
+	}
+}
+
+func (r *Road) isBlocked(col, index int) bool {
+	row := r.rows[index]
+	return col < -cfg.MaxCol || col > cfg.MaxCol || row == nil || row.blocked[col]
+}
+
+// vehicleX: где машина в момент t. Она ездит по кругу от -LaneHalf до +LaneHalf.
+func vehicleX(x0, velocity, t float64) float64 {
+	loop := cfg.LaneHalf * 2
+	x := math.Mod(x0+velocity*t+cfg.LaneHalf, loop)
+	if x < 0 {
+		x += loop
+	}
+	return x - cfg.LaneHalf
+}
+
+// hit возвращает скорость машины, которая в момент t касается кролика в точке (x, z).
+func (r *Road) hit(x, z, t float64) (float64, bool) {
+	near := int(math.Round(-z / cfg.Tile))
+	for i := near - 1; i <= near+1; i++ {
+		row := r.rows[i]
+		if row == nil || !row.Road {
+			continue
+		}
+		dz := math.Abs(z + float64(i)*cfg.Tile)
+		for _, v := range row.Vehicles {
+			if dz < v.halfWidth+cfg.RabbitHalfZ &&
+				math.Abs(x-vehicleX(v.X, row.Velocity, t)) < v.halfLength+cfg.RabbitHalfX {
+				return row.Velocity, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// safeSpot: ближайшая свободная клетка на траве, сначала позади, чтобы не дарить ряды.
+func (r *Road) safeSpot(col, index int) (int, int) {
+	for _, step := range []int{-1, 1} {
+		for i := index; r.rows[i] != nil; i += step {
+			if r.rows[i].Road {
+				continue
+			}
+			for d := 0; d <= cfg.MaxCol*2; d++ {
+				for _, c := range []int{col - d, col + d} {
+					if !r.isBlocked(c, i) {
+						return c, i
+					}
+				}
+			}
+		}
+	}
+	return 0, 0
+}

@@ -1,0 +1,31 @@
+{
+  "tile": 2,
+  "maxCol": 6,
+  "hopTime": 0.15,
+  "rabbitHalfX": 0.32,
+  "rabbitHalfZ": 0.35,
+  "rowsBehind": 9,
+  "maxRetreat": 5,
+  "hardestRow": 120,
+  "speedMin": 4,
+  "speedMax": 8,
+  "speedBonus": 6,
+  "lanesEasy": 2,
+  "lanesHard": 5,
+  "gapBase": 3,
+  "gapPerSpeed": 0.45,
+  "gapExtraEasy": 9,
+  "gapExtraHard": 3,
+  "laneHalf": 40,
+  "carrotChance": 0.35,
+  "reviveSeconds": 15,
+  "maxRevives": 1,
+  "vehicles": {
+    "car": { "length": 2.7, "width": 1.3 },
+    "taxi": { "length": 2.8, "width": 1.3 },
+    "sport": { "length": 2.9, "width": 1.34 },
+    "van": { "length": 3.3, "width": 1.36 },
+    "truck": { "length": 5.5, "width": 1.42 },
+    "bus": { "length": 6, "width": 1.42 }
+  }
+}

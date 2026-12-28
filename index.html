@@ -10,10 +10,17 @@
   <body>
     <canvas id="scene" aria-label="Игровое поле"></canvas>
 
-    <div id="hud" hidden>
+    <div id="hud">
       <div id="score">0</div>
-      <p class="stats">Рекорд: <span id="best">0</span></p>
-      <p class="stats">Морковки: <span id="carrots">0</span></p>
+      <p id="best-line" class="stats">Рекорд: <span id="best">0</span></p>
+      <p class="stats carrots">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14.500 9.500 5 21.500q-1.800 1.600-2.500-.5L8.500 7q3.500-1.500 6 2.500Z" fill="#ff7a1a" />
+          <path d="M11 7Q9.500 3 12 1q2 2 1 5 3-3.500 6-2-1 3-4.500 4 3.500 0 5.500 2.500-4 1.500-7-1Z" fill="#5cc46b" />
+        </svg>
+        <span class="visually-hidden">Морковки:</span> <span id="carrots">0</span>
+      </p>
+      <p id="players" class="stats" hidden></p>
     </div>
 
     <div class="tools">
@@ -23,33 +30,144 @@
 
     <img id="logo" src="/logo.svg" alt="" width="890" height="660" />
 
-    <main id="panel">
+    <main id="panel" class="panel">
       <h1 id="title">Спаси кролика</h1>
       <p id="text"></p>
       <form id="name-form" novalidate hidden>
-        <label for="name">Как тебя зовут?</label>
+        <label for="name">Имя</label>
         <input id="name" type="text" maxlength="40" autocomplete="nickname" aria-describedby="name-error" />
-        <p id="name-error" role="alert"></p>
-        <button class="primary" type="submit">Сохранить</button>
-        <button id="cancel" class="link" type="button" hidden>Отмена</button>
+        <button id="name-save" class="primary" type="submit">Дальше</button>
       </form>
+      <div id="keypad" hidden>
+        <div id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div id="digits" role="group" aria-label="PIN-код"></div>
+      </div>
+      <p id="name-error" role="alert"></p>
+      <button id="cancel" class="link" type="button" hidden>Отмена</button>
+      <div id="offer" hidden>
+        <p id="countdown"><span id="seconds">15</span> сек.</p>
+        <div class="time"><div id="time-bar"></div></div>
+        <button id="revive" class="primary" type="button">Возродиться за рекламу</button>
+        <button id="give-up" class="link" type="button">Не возрождаться</button>
+      </div>
+      <p id="place" hidden></p>
+      <p id="note" role="alert" hidden></p>
       <button id="action" class="primary" type="button">Играть</button>
+      <button id="online" class="secondary wide" type="button">Играть вместе</button>
+      <button id="watch" class="secondary wide" type="button" hidden>Смотреть за другими</button>
+      <div class="pair">
+        <button id="shop-open" class="secondary" type="button" hidden>Мой кролик</button>
+        <button id="board-open" class="secondary" type="button">Рекорды</button>
+      </div>
+      <button id="to-menu" class="link" type="button" hidden>В меню</button>
       <section id="account" hidden>
-        <p>
-          <b id="player"></b>
-          <button id="switch" class="link" type="button">Сменить игрока</button>
-        </p>
+        <p><b id="player"></b></p>
         <p id="stats"></p>
+        <p>
+          <button id="switch" class="link" type="button">Сменить игрока</button>
+          <button id="set-pin" class="link" type="button" hidden></button>
+        </p>
         <details id="history" hidden>
           <summary>Последние игры</summary>
           <ul id="recent"></ul>
         </details>
       </section>
-      <p id="help">
-        <span class="keys">Стрелки или WASD: прыжок. P: пауза. M: звук.</span>
-        <span class="touch">Тап: прыжок вперёд. Свайп: прыжок в сторону.</span>
-      </p>
+      <details id="help">
+        <summary>Как управлять</summary>
+        <div class="controls"></div>
+      </details>
     </main>
+
+    <section id="shop" class="panel" aria-labelledby="shop-title" hidden>
+      <h2 id="shop-title" class="visually-hidden">Мой кролик</h2>
+      <p id="balance"></p>
+      <div class="picker">
+        <button id="prev" class="secondary" type="button" aria-label="Предыдущий костюм">‹</button>
+        <p aria-live="polite"><b id="costume"></b><span id="position"></span></p>
+        <button id="next" class="secondary" type="button" aria-label="Следующий костюм">›</button>
+      </div>
+      <button id="take" class="primary" type="button"></button>
+      <div id="colors" role="group" aria-label="Цвет кролика">
+        <label class="swatch any" title="Любой цвет">
+          <span class="visually-hidden">Любой цвет</span>
+          <input id="any-color" type="color" />
+        </label>
+      </div>
+      <p id="shop-message" role="status"></p>
+      <button id="shop-close" class="link" type="button">Назад</button>
+    </section>
+
+    <aside id="board" class="panel" aria-labelledby="board-title" hidden>
+      <h2 id="board-title">Рекорды</h2>
+      <ol id="top" class="board"></ol>
+      <ol id="mine" class="board"></ol>
+      <p id="board-note"></p>
+      <button id="board-close" class="link" type="button">Назад</button>
+    </aside>
+
+    <section id="watch-bar" class="panel" aria-label="Смотреть за другими" hidden>
+      <div class="picker">
+        <button id="watch-prev" class="secondary" type="button" aria-label="Предыдущий игрок">‹</button>
+        <p aria-live="polite"><b id="watch-name"></b><span id="watch-score"></span></p>
+        <button id="watch-next" class="secondary" type="button" aria-label="Следующий игрок">›</button>
+      </div>
+      <div class="pair">
+        <button id="watch-play" class="primary" type="button">Играть</button>
+        <button id="watch-menu" class="secondary" type="button">В меню</button>
+      </div>
+    </section>
+
+    <div id="hint" class="controls" hidden></div>
+
+    <div id="pad" hidden>
+      <div>
+        <button type="button" data-dir="left" aria-label="Влево"><svg viewBox="0 0 24 24"><path d="m15 4-8 8 8 8" /></svg></button>
+        <button type="button" data-dir="right" aria-label="Вправо"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8" /></svg></button>
+      </div>
+      <div>
+        <button type="button" data-dir="up" class="main" aria-label="Вперёд"><svg viewBox="0 0 24 24"><path d="m4 15 8-8 8 8" /></svg></button>
+        <button type="button" data-dir="down" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="m4 9 8 8 8-8" /></svg></button>
+      </div>
+    </div>
+
+    <!-- Картинки-подсказки: на телефоне касания, на компьютере клавиши. -->
+    <template id="controls">
+      <div class="touch">
+        <figure>
+          <svg viewBox="0 0 90 90" aria-hidden="true">
+            <path class="way" d="M45 36V8M35 18 45 8l10 10" />
+            <circle class="ripple" cx="45" cy="54" r="13" />
+            <g class="finger tap"><rect x="37" y="46" width="16" height="50" rx="8" /><path d="M42 54h6" /></g>
+          </svg>
+          <figcaption>Нажми: вперёд</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 90 90" aria-hidden="true">
+            <path class="way" d="M36 22H8m10-10L8 22l10 10M54 22h28M72 12l10 10-10 10" />
+            <g class="finger swipe-x"><rect x="37" y="40" width="16" height="56" rx="8" /><path d="M42 48h6" /></g>
+          </svg>
+          <figcaption>Проведи: вбок</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 90 90" aria-hidden="true">
+            <path class="way" d="M66 14v56M56 60l10 10 10-10" />
+            <g class="finger swipe-y"><rect x="26" y="26" width="16" height="56" rx="8" /><path d="M31 34h6" /></g>
+          </svg>
+          <figcaption>Вниз: назад</figcaption>
+        </figure>
+      </div>
+      <div class="keys">
+        <div class="keycaps"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div>
+        <span>или</span>
+        <div class="keycaps"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+      </div>
+    </template>
+
+    <dialog id="ad" aria-labelledby="ad-title">
+      <h2 id="ad-title" tabindex="-1" autofocus>Здесь будет реклама</h2>
+      <p>Кролик вернётся через <b id="ad-left">5</b> сек.</p>
+      <button id="ad-close" class="link" type="button">Закрыть и не возрождаться</button>
+    </dialog>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

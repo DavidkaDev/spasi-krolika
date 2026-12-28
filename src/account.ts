@@ -25,17 +25,39 @@ export interface Player {
   games: number;
   carrots: number;
   recent: (GameResult & { id: string; playedAt: number })[];
+  /** Морковки, которые можно потратить. */
+  balance: number;
+  owned: string[];
+  costume: string;
+  /** Цвет меха, #rrggbb. */
+  color: string;
+  /** undefined: игрок сохранён в браузере до появления PIN. */
+  hasPin?: boolean;
+}
+
+export interface BoardYou {
+  place: number;
+  best: number;
+  toNext: number;
+  nextPlace: number;
+}
+
+export interface Board {
+  top: { place: number; name: string; best: number; you: boolean }[];
+  you: BoardYou | null;
 }
 
 interface Profile {
   name: string;
+  /** null: нужно снова ввести PIN. Сам PIN в браузере не хранится. */
   token: string | null;
-  /** Рекорд гостя, который нужно перенести при первом входе. */
-  guestBest: number;
   player: Player | null;
 }
 
-type Status = 'idle' | 'syncing' | 'offline';
+/** locked: сервер не узнал это устройство, нужен PIN. */
+type Status = 'idle' | 'syncing' | 'offline' | 'locked';
+
+export const NO_LINK = 'Нет связи с сервером. Попробуй позже.';
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -59,17 +81,34 @@ export class Account {
   status: Status = 'idle';
   onChange: () => void = () => {};
 
+  board: Board | null = null;
+  boardFailed = false;
+
   private profile = load<Profile | null>(PROFILE_KEY, null);
   private queue = load<PendingGame[]>(QUEUE_KEY, []);
-  private running = false;
+  private running: Promise<void> | null = null;
   private again = false;
 
   get name() {
     return this.profile?.name ?? null;
   }
 
+  /** Ключ входа для общего мира: при необходимости сначала входит. */
+  async token() {
+    if (this.running) await this.running;
+    return this.profile?.token ?? null;
+  }
+
   get player() {
-    return this.profile?.player ?? null;
+    const player = this.profile?.player;
+    // В браузере мог остаться игрок, сохранённый до появления магазина.
+    return player ? { ...player, balance: player.balance ?? 0, owned: player.owned ?? ['classic'], costume: player.costume ?? 'classic', color: player.color ?? '#fbf7f0' } : null;
+  }
+
+  /** Морковки на трате и из ещё не отправленных игр. */
+  get carrots() {
+    const waiting = this.queue.filter((g) => g.name === this.name).reduce((sum, g) => sum + g.carrots, 0);
+    return (this.player?.balance ?? 0) + waiting;
   }
 
   static cleanName(raw: string) {
@@ -84,12 +123,30 @@ export class Account {
     return null;
   }
 
-  /** Запоминает имя сразу; вход на сервере идёт следом. */
-  signIn(name: string, guestBest: number) {
-    if (!this.profile) for (const g of this.queue) g.name ??= name;
-    this.profile = { name, token: null, guestBest, player: null };
-    this.save();
-    void this.sync();
+  /** Занято ли имя, или текст ошибки, если войти с ним нельзя. */
+  async exists(name: string): Promise<{ exists: boolean } | { error: string }> {
+    try {
+      return await request<{ exists: boolean }>('POST', '/api/name', null, { name });
+    } catch (error) {
+      return { error: explain(error) };
+    }
+  }
+
+  /** Входит или создаёт игрока. Возвращает текст ошибки или null. */
+  async signIn(name: string, pin: string, best: number) {
+    try {
+      const { token, player } = await request('POST', '/api/login', null, { name, pin, best });
+      const guest = !this.profile;
+      // Имя могли набрать в другом регистре: ждущие игры должны найти своего игрока.
+      for (const g of this.queue)
+        if (g.name ? g.name.toLowerCase() === player.name.toLowerCase() : guest) g.name = player.name;
+      this.profile = { name: player.name, token: token!, player };
+      this.save();
+      void this.sync();
+      return null;
+    } catch (error) {
+      return explain(error);
+    }
   }
 
   record(result: GameResult) {
@@ -99,47 +156,70 @@ export class Account {
     void this.sync();
   }
 
-  /** Входит, если нужно, и отправляет накопленные игры текущего игрока. */
-  async sync() {
-    if (!this.profile) return;
-    if (this.running) {
-      this.again = true;
-      return;
+  /** Таблица рекордов открыта и гостям. */
+  async loadBoard() {
+    const name = this.name;
+    try {
+      const board = await request<Board>('GET', '/api/board', this.profile?.token ?? null);
+      if (name !== this.name) return;
+      this.board = board;
+      this.boardFailed = false;
+    } catch (error) {
+      console.warn('Таблица рекордов недоступна.', error);
+      this.boardFailed = true;
     }
-    this.running = true;
+    this.onChange();
+  }
+
+  /** Меняет что-то в аккаунте: костюм, цвет или PIN. Возвращает текст ошибки или null. */
+  async change(action: 'buy' | 'costume' | 'color' | 'pin', body: object) {
+    const profile = this.profile;
+    if (!profile?.token) return 'Сначала войди.';
+    try {
+      const { player } = await request<{ player: Player }>('POST', `/api/${action}`, profile.token, body);
+      profile.player = player;
+      if (this.profile === profile) this.save();
+      return null;
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 401) void this.sync();
+      return explain(error);
+    }
+  }
+
+  /** Входит, если нужно, и отправляет накопленные игры текущего игрока. */
+  sync(): Promise<void> {
+    if (!this.profile) return Promise.resolve();
+    if (this.running) this.again = true;
+    else this.running = this.exchange().finally(() => (this.running = null));
+    return this.running;
+  }
+
+  private async exchange() {
     this.setStatus('syncing');
     try {
       do {
         this.again = false;
         await this.push();
       } while (this.again);
-      this.setStatus('idle');
+      this.setStatus(this.profile?.token ? 'idle' : 'locked');
+      void this.loadBoard();
     } catch (error) {
       console.warn('Сервер недоступен, игры отправим позже.', error);
+      if (!this.board) this.boardFailed = true;
       this.setStatus('offline');
-    } finally {
-      this.running = false;
     }
   }
 
-  private async push(retry = true): Promise<void> {
+  private async push() {
     const profile = this.profile!;
+    if (!profile.token) return;
     // Пока шёл запрос, игрока могли сменить: тогда ответ уже не нужен.
     const current = () => this.profile === profile;
     try {
-      if (!profile.token) {
-        const { token, player } = await request('POST', '/api/login', null, {
-          name: profile.name,
-          best: profile.guestBest,
-        });
-        profile.token = token!;
-        profile.guestBest = 0;
-        profile.player = player;
-      } else if (!this.queue.some((g) => g.name === profile.name)) {
+      if (!this.queue.some((g) => g.name === profile.name)) {
         profile.player = (await request('GET', '/api/me', profile.token)).player;
+        if (current()) this.save();
       }
-      if (current()) this.save();
-
       for (const game of this.queue.filter((g) => g.name === profile.name)) {
         if (!current()) return;
         const { name: _, ...body } = game;
@@ -154,13 +234,10 @@ export class Account {
         this.save();
       }
     } catch (error) {
-      // База сервера могла смениться: входим заново по имени.
-      if (retry && error instanceof HttpError && error.status === 401) {
-        profile.token = null;
-        profile.guestBest = profile.player?.best ?? 0;
-        return this.push(false);
-      }
-      throw error;
+      if (!(error instanceof HttpError) || error.status !== 401) throw error;
+      // PIN сменили на другом устройстве: игры ждут, пока игрок войдёт снова.
+      profile.token = null;
+      if (current()) this.save();
     }
   }
 
@@ -176,7 +253,10 @@ export class Account {
   }
 }
 
-async function request(method: string, url: string, token: string | null, body?: unknown) {
+const explain = (error: unknown) =>
+  error instanceof HttpError && error.status < 500 ? error.message : NO_LINK;
+
+async function request<T = { token?: string; player: Player }>(method: string, url: string, token: string | null, body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
     headers: {
@@ -186,9 +266,7 @@ async function request(method: string, url: string, token: string | null, body?:
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(8000),
   });
-  const data = (await response.json().catch(() => null)) as
-    | { token?: string; player: Player; error?: string }
-    | null;
+  const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!response.ok || !data) throw new HttpError(response.status, data?.error ?? response.statusText);
   return data;
 }

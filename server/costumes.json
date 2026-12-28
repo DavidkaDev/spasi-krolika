@@ -1,0 +1,8 @@
+[
+  { "id": "classic", "name": "Красный шарф", "price": 0 },
+  { "id": "cap", "name": "Кепка", "price": 10 },
+  { "id": "builder", "name": "Строитель", "price": 25 },
+  { "id": "hero", "name": "Супергерой", "price": 50 },
+  { "id": "astronaut", "name": "Космонавт", "price": 80 },
+  { "id": "king", "name": "Король", "price": 120 }
+]

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,9 +22,9 @@ func env(key, fallback string) string {
 }
 
 // newHandler собирает API и раздачу собранной игры в один сервер.
-func newHandler(store *Store, static string) http.Handler {
+func newHandler(store *Store, world *World, static string) http.Handler {
 	mux := http.NewServeMux()
-	(&API{store}).Routes(mux)
+	(&API{store: store, world: world}).Routes(mux)
 	mux.Handle("/", http.FileServer(http.Dir(static)))
 	return mux
 }
@@ -42,9 +43,13 @@ func main() {
 	}
 	defer store.Close()
 
+	world := newWorld(rand.Uint64(), func(playerID int64, g Game) error {
+		return store.SaveGame(context.Background(), playerID, g)
+	})
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newHandler(store, static),
+		Handler:           newHandler(store, world, static),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -53,8 +58,13 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go world.run(ctx.Done())
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
+		// Забеги тех, кто сейчас в общем мире, не должны пропасть.
+		world.close()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
@@ -66,4 +76,5 @@ func main() {
 		store.Close()
 		os.Exit(1)
 	}
+	<-stopped
 }
