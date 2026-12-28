@@ -72,7 +72,9 @@ function draw() {
   $('players').hidden = !online;
   $('players').textContent = `Онлайн: ${players}`;
 
-  $('logo').hidden = state !== 'menu' || view !== 'main';
+  $('logo').hidden = state !== 'menu' || formOpen;
+  $('thanks').hidden = state !== 'over' || form !== null || entering !== null;
+  $('thanks').textContent = account.name ? `Спасибо за игру, ${account.name}!` : 'Спасибо за игру!';
   pauseButton.hidden = state !== 'playing';
   pauseButton.textContent = online ? 'Закончить' : 'Пауза';
   $('pad').hidden = state !== 'playing';
@@ -156,19 +158,13 @@ function draw() {
   fit();
 }
 
-/** Логотип и кролик занимают место, которое осталось над панелью. */
+/** Кролик занимает место, которое осталось над панелью. */
 function fit() {
   const panel = ['panel', 'shop', 'board', 'watch-bar']
     .filter((id) => !(id === 'board' && wide.matches))
     .map((id) => $(id).getBoundingClientRect())
     .find((box) => box.height > 0);
   game.clearTop = panel?.top ?? Infinity;
-  const logo = $('logo');
-  const top = parseFloat(getComputedStyle(logo).top) || 72;
-  // Под логотипом оставляем место кролику.
-  const room = (panel?.top ?? innerHeight) - top - 110;
-  logo.style.maxHeight = `${Math.max(0, room)}px`;
-  logo.style.visibility = room < 90 ? 'hidden' : '';
 }
 const panels = new ResizeObserver(fit);
 for (const id of ['panel', 'shop', 'board', 'watch-bar']) panels.observe($(id));

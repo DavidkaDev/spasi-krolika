@@ -112,20 +112,39 @@ button:focus-visible {
   opacity: 0.45;
 }
 
+/* Логотип стоит в самом меню: на поле он закрывал дорогу и кролика. */
 #logo {
-  position: fixed;
-  top: max(14px, env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
+  display: block;
   width: auto;
-  height: min(34dvh, 340px, 100dvh - 420px, 62vw);
-  pointer-events: none;
+  height: clamp(64px, 16dvh, 136px);
+  margin: 0 auto 16px;
 }
 
-@media (max-width: 720px) {
-  #logo {
-    top: 72px;
-    height: min(27dvh, 62vw, 100dvh - 500px);
+#logo[hidden] {
+  display: none;
+}
+
+#thanks {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  background: #ffd45c;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #thanks {
+    animation: pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
   }
 }
 
