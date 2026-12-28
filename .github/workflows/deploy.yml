@@ -81,3 +81,24 @@ jobs:
           url=https://spasi-krolika.tenzo.run
           curl -fsS --retry 3 "$url/revision.txt" | grep -Fx "$GITHUB_SHA"
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/api/me")" = 401
+      - name: Check public WebSocket upgrade with browser Origin
+        shell: python
+        run: |
+          import base64, hashlib, http.client, os
+
+          host = "spasi-krolika.tenzo.run"
+          key = base64.b64encode(os.urandom(16)).decode()
+          conn = http.client.HTTPSConnection(host, timeout=10)
+          conn.request("GET", "/api/online", headers={
+              "Origin": "https://" + host,
+              "Connection": "Upgrade",
+              "Upgrade": "websocket",
+              "Sec-WebSocket-Key": key,
+              "Sec-WebSocket-Version": "13",
+          })
+          response = conn.getresponse()
+          expected = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+          if response.status != 101 or response.getheader("Sec-WebSocket-Accept") != base64.b64encode(expected).decode():
+              raise SystemExit(f"WebSocket handshake failed (HTTP {response.status})")
+          print("WebSocket upgrade OK")
+          conn.close()
