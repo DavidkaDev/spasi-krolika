@@ -26,7 +26,25 @@
     <main id="panel">
       <h1 id="title">Спаси кролика</h1>
       <p id="text"></p>
-      <button id="action" type="button">Играть</button>
+      <form id="name-form" novalidate hidden>
+        <label for="name">Как тебя зовут?</label>
+        <input id="name" type="text" maxlength="40" autocomplete="nickname" aria-describedby="name-error" />
+        <p id="name-error" role="alert"></p>
+        <button class="primary" type="submit">Сохранить</button>
+        <button id="cancel" class="link" type="button" hidden>Отмена</button>
+      </form>
+      <button id="action" class="primary" type="button">Играть</button>
+      <section id="account" hidden>
+        <p>
+          <b id="player"></b>
+          <button id="switch" class="link" type="button">Сменить игрока</button>
+        </p>
+        <p id="stats"></p>
+        <details id="history" hidden>
+          <summary>Последние игры</summary>
+          <ul id="recent"></ul>
+        </details>
+      </section>
       <p id="help">
         <span class="keys">Стрелки или WASD: прыжок. P: пауза. M: звук.</span>
         <span class="touch">Тап: прыжок вперёд. Свайп: прыжок в сторону.</span>

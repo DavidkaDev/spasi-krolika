@@ -4,7 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "concurrently -k -n web,api npm:dev:web npm:dev:api",
+    "dev:web": "vite",
+    "dev:api": "node scripts/server.mjs",
+    "start": "npm run build && node scripts/server.mjs",
+    "test": "node scripts/server.mjs test",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
@@ -14,6 +18,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.188.0",
+    "concurrently": "^10.1.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

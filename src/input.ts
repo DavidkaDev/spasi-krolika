@@ -24,11 +24,13 @@ interface Handlers {
 export function bindInput(canvas: HTMLElement, on: Handlers) {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Игрок печатает имя: буквы не должны управлять игрой.
+    if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'KeyM') return on.mute();
     if (e.code === 'KeyP' || e.code === 'Escape') return on.pause();
     if (!on.isPlaying()) {
       // На кнопке в фокусе Enter и пробел нажимают саму кнопку.
-      if (e.target instanceof HTMLButtonElement) return;
+      if (e.target instanceof Element && e.target.closest('button, summary')) return;
       if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat) {
         e.preventDefault();
         on.confirm();

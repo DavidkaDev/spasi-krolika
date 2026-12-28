@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
+import type { GameResult } from './account';
 import { CFG } from './config';
 import { Particles } from './particles';
 import { Rabbit, STEP, type Direction } from './rabbit';
@@ -22,6 +23,7 @@ export class Game {
   state: State = 'menu';
   readonly sound = new Sound();
   onChange: (s: Snapshot) => void = () => {};
+  onGameOver: (result: GameResult) => void = () => {};
 
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(45, 1, 0.5, 120);
@@ -35,6 +37,8 @@ export class Game {
 
   private score = 0;
   private carrots = 0;
+  /** Время игры без пауз, с. */
+  private played = 0;
   private best = Number(localStorage.getItem(BEST_KEY)) || 0;
   private isRecord = false;
   private queued: Direction | null = null;
@@ -87,7 +91,7 @@ export class Game {
 
   start() {
     this.sound.unlock();
-    this.score = this.carrots = 0;
+    this.score = this.carrots = this.played = 0;
     this.isRecord = false;
     this.queued = null;
     this.shake = 0;
@@ -152,6 +156,7 @@ export class Game {
   private play(dt: number, landed: boolean) {
     const { rabbit, world } = this;
     const { x, z } = rabbit.position;
+    this.played += dt;
 
     const hit = world.hitTest(x, z);
     if (hit) {
@@ -208,6 +213,26 @@ export class Game {
       this.sound.record();
     }
     this.setState('crashed');
+    this.onGameOver({
+      score: this.score,
+      carrots: this.carrots,
+      durationMs: Math.round(this.played * 1000),
+    });
+  }
+
+  /** Рекорд с сервера может быть выше местного. */
+  raiseBest(best: number) {
+    if (best <= this.best) return;
+    this.best = best;
+    localStorage.setItem(BEST_KEY, String(best));
+    this.emit();
+  }
+
+  /** Другой игрок начинает со своим рекордом. */
+  resetBest() {
+    this.best = 0;
+    localStorage.removeItem(BEST_KEY);
+    this.emit();
   }
 
   private setState(state: State) {
@@ -215,9 +240,13 @@ export class Game {
     this.emit();
   }
 
-  emit() {
+  snapshot(): Snapshot {
     const { state, score, best, carrots, isRecord } = this;
-    this.onChange({ state, score, best, carrots, isRecord });
+    return { state, score, best, carrots, isRecord };
+  }
+
+  private emit() {
+    this.onChange(this.snapshot());
   }
 
   render() {
