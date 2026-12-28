@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#bfe6f5" />
+    <title>Спаси кролика</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Игровое поле"></canvas>
+
+    <div id="hud" hidden>
+      <div id="score">0</div>
+      <p class="stats">Рекорд: <span id="best">0</span></p>
+      <p class="stats">Морковки: <span id="carrots">0</span></p>
+    </div>
+
+    <div class="tools">
+      <button id="pause" type="button" hidden>Пауза</button>
+      <button id="mute" type="button">Звук вкл.</button>
+    </div>
+
+    <img id="logo" src="/logo.svg" alt="" width="890" height="660" />
+
+    <main id="panel">
+      <h1 id="title">Спаси кролика</h1>
+      <p id="text"></p>
+      <button id="action" type="button">Играть</button>
+      <p id="help">
+        <span class="keys">Стрелки или WASD: прыжок. P: пауза. M: звук.</span>
+        <span class="touch">Тап: прыжок вперёд. Свайп: прыжок в сторону.</span>
+      </p>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
