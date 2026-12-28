@@ -1,0 +1,62 @@
+name: Deploy spasi-krolika.tenzo.run
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: production
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run build
+      - run: |
+          test -s dist/index.html
+          echo "$GITHUB_SHA" > dist/revision.txt
+          tar -C dist -cf site.tar .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: website
+          path: site.tar
+          retention-days: 2
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: website
+      - name: Publish static files and check revision
+        env:
+          DEPLOY_KEY: ${{ secrets.SPASI_DEPLOY_KEY }}
+        run: |
+          set -eu
+          umask 077
+          key="$RUNNER_TEMP/deploy_key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          unset DEPLOY_KEY
+          echo '94.247.129.195 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJAl+hMs+QtK3pNtcKR+/4XANGV9JQl/KQrXXXgShwqR' > "$RUNNER_TEMP/hosts"
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/hosts" -o ConnectTimeout=20 \
+            spasi-deploy@94.247.129.195 publish < site.tar
+          curl -fsSL --retry 3 --resolve spasi-krolika.tenzo.run:80:94.247.129.195 \
+            --resolve spasi-krolika.tenzo.run:443:94.247.129.195 \
+            http://spasi-krolika.tenzo.run/revision.txt | grep -Fx "$GITHUB_SHA"
