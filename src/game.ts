@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
-import type { GameResult } from './account';
 import { CFG } from './config';
 import { Online, type Failure, type Over, type Spawn, type Tick, type View } from './online';
 import { Others } from './others';
@@ -8,7 +7,7 @@ import { Particles } from './particles';
 import { Rabbit, STEP, type Direction } from './rabbit';
 import { World } from './world';
 
-export type State = 'menu' | 'joining' | 'playing' | 'paused' | 'crashed' | 'offer' | 'ad' | 'over' | 'watching';
+export type State = 'menu' | 'joining' | 'playing' | 'crashed' | 'offer' | 'ad' | 'over' | 'watching';
 
 export interface Snapshot {
   state: State;
@@ -18,7 +17,7 @@ export interface Snapshot {
   isRecord: boolean;
   /** Секунд до конца выбора в состоянии offer. */
   secondsLeft: number;
-  /** Игра идёт в общем мире. */
+  /** Есть соединение с общим миром. */
   online: boolean;
   players: number;
   /** За кем смотрит зритель; null: никто не бежит. */
@@ -34,8 +33,7 @@ export class Game {
   state: State = 'menu';
   readonly sound = new Sound();
   onChange: (s: Snapshot) => void = () => {};
-  /** Закончилась одиночная игра. Игры общего мира сохраняет сервер. */
-  onGameOver: (result: GameResult) => void = () => {};
+  /** Сервер записал забег в аккаунт. */
   onSaved: () => void = () => {};
 
   private readonly scene = new THREE.Scene();
@@ -57,14 +55,11 @@ export class Game {
 
   private score = 0;
   private carrots = 0;
-  /** Время игры без пауз, с. */
-  private played = 0;
   private best = Number(localStorage.getItem(BEST_KEY)) || 0;
   private isRecord = false;
   private queued: Direction | null = null;
   private shake = 0;
   private crashTimer = 0;
-  private revives = 0;
   private offerEndsAt = 0;
   private secondsLeft = 0;
   private hornCooldown = 0;
@@ -139,23 +134,6 @@ export class Game {
     });
   }
 
-  start() {
-    if (this.link) return this.again();
-    this.reason = null;
-    this.sound.unlock();
-    this.score = this.carrots = this.played = 0;
-    this.isRecord = false;
-    this.revives = 0;
-    this.queued = null;
-    this.shake = 0;
-    this.world.reset();
-    this.rabbit.reset();
-    this.particles.clear();
-    // Из меню камера плавно подъезжает, после проигрыша сразу возвращается на старт.
-    if (this.state !== 'menu') this.focus.set(0, 0, 0);
-    this.setState('playing');
-  }
-
   /** Показывает ожидание, пока игрок входит в аккаунт. */
   prepareWorld() {
     this.sound.unlock();
@@ -199,11 +177,13 @@ export class Game {
     this.setState('menu');
   }
 
-  private again() {
+  /** Ещё один забег. */
+  again() {
+    if (!this.link || (this.state !== 'over' && this.state !== 'watching')) return;
     this.reason = null;
     this.expectSpawn = true;
     this.setState('joining');
-    this.link!.again();
+    this.link.again();
   }
 
   private spawned(msg: Spawn) {
@@ -321,28 +301,12 @@ export class Game {
     this.rabbit.paint(color);
   }
 
-  /** Крупный план для примерки. После проигрыша возвращает игру в меню. */
+  /** Крупный план для примерки. */
   setShowcase(on: boolean) {
     if (on === this.showcase) return;
     this.showcase = on;
-    if (this.state === 'over') {
-      this.world.reset();
-      this.particles.clear();
-      this.focus.set(0, 0, 4);
-      this.setState('menu');
-    }
     this.rabbit.reset();
     if (on) this.rabbit.turn(Math.PI * 0.8);
-  }
-
-  togglePause() {
-    // Общий мир остановить нельзя.
-    if (this.state === 'playing' && !this.link) this.setState('paused');
-    else if (this.state === 'paused') this.setState('playing');
-  }
-
-  pause() {
-    if (this.state === 'playing' && !this.link) this.setState('paused');
   }
 
   move(dir: Direction, repeat = false) {
@@ -364,7 +328,6 @@ export class Game {
 
   /** Один шаг симуляции. */
   step(dt: number) {
-    if (this.state === 'paused') return;
     this.clock = this.shared ? this.link!.now() : this.clock + dt;
     this.world.update(this.clock);
     this.others.update(dt);
@@ -379,7 +342,7 @@ export class Game {
     else if (this.state === 'crashed') {
       this.crashTimer -= dt;
       if (this.crashTimer <= 0) {
-        if (!this.link || this.confirmed) this.offer();
+        if (this.confirmed) this.offer();
         else if (this.pendingOver) this.over(this.pendingOver);
         // Сервер не увидел столкновения: кролик цел, продолжаем.
         else if (this.crashTimer < -0.6) {
@@ -418,7 +381,6 @@ export class Game {
   private play(dt: number, landed: boolean) {
     const { rabbit, world } = this;
     const { x, z } = rabbit.position;
-    this.played += dt;
 
     const hit = world.hitTest(x, z);
     if (hit) {
@@ -479,7 +441,6 @@ export class Game {
   }
 
   private offer() {
-    if (!this.link && this.revives >= CFG.maxRevives) return this.finish();
     this.offerEndsAt = performance.now() + CFG.reviveSeconds * 1000;
     this.secondsLeft = CFG.reviveSeconds;
     this.setState('offer');
@@ -496,17 +457,8 @@ export class Game {
   /** Продолжает ту же игру с ближайшей безопасной клетки. */
   revive() {
     if (this.state !== 'ad') return;
-    if (this.link) {
-      this.setState('joining');
-      this.link.revive();
-      return;
-    }
-    this.revives++;
-    const spot = this.world.safeSpot(this.rabbit.col, this.rabbit.row);
-    this.rabbit.place(spot.col, spot.row);
-    this.queued = null;
-    this.shake = 0;
-    this.setState('playing');
+    this.setState('joining');
+    this.link?.revive();
   }
 
   /** Заканчивает игру: только здесь засчитываются рекорд и результат. */
@@ -525,12 +477,6 @@ export class Game {
       this.sound.record();
     }
     this.setState('over');
-    if (this.link) return;
-    this.onGameOver({
-      score: this.score,
-      carrots: this.carrots,
-      durationMs: Math.round(this.played * 1000),
-    });
   }
 
   /** Рекорд с сервера может быть выше местного. */

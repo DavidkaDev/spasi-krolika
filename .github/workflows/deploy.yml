@@ -80,7 +80,14 @@ jobs:
             spasi-deploy@94.247.129.195 publish < site.tar
           url=https://spasi-krolika.tenzo.run
           curl -fsS --retry 3 "$url/revision.txt" | grep -Fx "$GITHUB_SHA"
-          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/api/me")" = 401
+          # Сервер игры перезапускается: даём ему до 30 секунд.
+          for _ in $(seq 15); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' "$url/api/me" || true)
+            test "$code" = 401 && break
+            sleep 2
+          done
+          echo "API: HTTP $code"
+          test "$code" = 401
       - name: Check public WebSocket upgrade with browser Origin
         shell: python
         run: |

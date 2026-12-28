@@ -1,7 +1,7 @@
 import costumes from '../server/costumes.json';
 import type { Account } from './account';
 import type { Game } from './game';
-import { $, carrots } from './ui';
+import { $, carrots, setButton } from './ui';
 
 /** Готовые цвета; любой другой выбирается в палитре. */
 const COLORS: [string, string][] = [
@@ -65,20 +65,16 @@ export class Shop {
     const missing = item.price - balance;
     const take = $<HTMLButtonElement>('take');
 
-    $('balance').textContent = `У тебя ${carrots(balance)}`;
+    setButton($('balance'), 'carrot', `У тебя ${carrots(balance)}`);
     $('costume').textContent = item.name;
     $('position').textContent = `${this.index + 1} из ${costumes.length}`;
     $('shop-message').textContent = this.message;
 
     const worn = player?.costume === item.id;
     take.disabled = this.busy || !player || worn || (!owned && missing > 0);
-    take.textContent = worn
-      ? 'Уже на кролике'
-      : owned
-        ? 'Надеть'
-        : missing > 0
-          ? `Нужно ещё ${carrots(missing)}`
-          : `Купить: ${carrots(item.price)}`;
+    if (worn) setButton(take, 'check', 'Уже на кролике');
+    else if (owned) setButton(take, 'shirt', 'Надеть');
+    else setButton(take, 'carrot', missing > 0 ? `Нужно ещё ${carrots(missing)}` : `Купить: ${carrots(item.price)}`);
 
     for (const button of $('colors').querySelectorAll<HTMLElement>('[data-color]'))
       button.setAttribute('aria-pressed', String(button.dataset.color === this.color));

@@ -19,7 +19,7 @@ const SWIPE = 26;
 interface Handlers {
   move(dir: Direction, repeat: boolean): void;
   confirm(): void;
-  pause(): void;
+  back(): void;
   mute(): void;
   isPlaying(): boolean;
 }
@@ -30,7 +30,7 @@ export function bindInput(canvas: HTMLElement, pad: HTMLElement, on: Handlers) {
     // Игрок печатает имя: буквы не должны управлять игрой.
     if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'KeyM') return on.mute();
-    if (e.code === 'KeyP' || e.code === 'Escape') return on.pause();
+    if (e.code === 'Escape') return on.back();
     if (!on.isPlaying()) {
       // На кнопке в фокусе Enter и пробел нажимают саму кнопку.
       if (e.target instanceof Element && e.target.closest('button, summary')) return;

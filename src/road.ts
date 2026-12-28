@@ -2,7 +2,7 @@ import { CFG } from './config';
 import { VEHICLES, type VehicleKind } from './models';
 
 /**
- * Описание ряда без графики. В общем мире его присылает сервер, в одиночной игре
+ * Описание ряда без графики. В общем мире его присылает сервер, для вида в меню
  * строит RoadBuilder по тем же правилам, что и server/road.go.
  */
 export interface RowSpec {

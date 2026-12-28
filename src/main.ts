@@ -1,13 +1,15 @@
 import '@fontsource-variable/rubik';
 import './style.css';
-import { Account, NO_LINK } from './account';
+import { Account } from './account';
 import { showRewardedAd } from './ads';
 import { drawBoard, goal } from './board';
 import { CFG } from './config';
 import { Game, type Snapshot } from './game';
 import { bindInput } from './input';
 import { Shop } from './shop';
-import { $, plural, rows } from './ui';
+import { $, drawIcons, plural, rows, setButton, word } from './ui';
+
+drawIcons();
 
 const canvas = $<HTMLCanvasElement>('scene');
 const game = new Game(canvas);
@@ -16,7 +18,7 @@ const shop = new Shop(account, game);
 
 const muteButton = $<HTMLButtonElement>('mute');
 const musicButton = $<HTMLButtonElement>('music');
-const pauseButton = $<HTMLButtonElement>('pause');
+const quitButton = $<HTMLButtonElement>('quit');
 const action = $<HTMLButtonElement>('action');
 const nameForm = $<HTMLFormElement>('name-form');
 const nameInput = $<HTMLInputElement>('name');
@@ -26,10 +28,8 @@ const help = $<HTMLDetailsElement>('help');
 
 /** Открытая форма: вход по имени или новый PIN для уже вошедшего игрока. */
 let form: 'sign' | 'pin' | null = null;
-/** Игрок хочет в общий мир: сначала нужно войти. */
-let wantsOnline = false;
-/** Гость не смог войти без связи и играет дальше. */
-let postponed = false;
+/** Игрок нажал «Играть»: после входа сразу начинаем забег. */
+let wantsPlay = false;
 let sending = false;
 /** Имя подтверждено, вводим PIN: цифры нажимают в самой игре, без клавиатуры телефона. */
 let entering: { name: string; exists: boolean } | null = null;
@@ -43,13 +43,12 @@ let shown: Snapshot = game.snapshot();
 const TAUGHT_KEY = 'rabbit-run.taught';
 let hopsToLearn = localStorage.getItem(TAUGHT_KEY) ? 0 : 2;
 
-const firstName = () => shown.state === 'over' && !account.name && !postponed;
-const asking = () => form !== null || firstName();
+const asking = () => form !== null;
 
 const REASONS: Record<NonNullable<Snapshot['reason']>, string> = {
-  offline: 'Нет связи с общим миром. Попробуй позже или сыграй в одиночку.',
+  offline: 'Нет связи с игрой. Проверь интернет и попробуй ещё раз.',
   denied: 'Нужно снова войти.',
-  full: 'В общем мире сейчас нет мест. Попробуй чуть позже.',
+  full: 'Сейчас нет свободных мест. Попробуй чуть позже.',
   replaced: 'Игра продолжилась в другой вкладке.',
   idle: 'Кролик слишком долго стоял на месте.',
 };
@@ -65,7 +64,7 @@ function draw() {
   const boardOnly = view === 'board' && !wide.matches;
 
   // До игры слева сверху все морковки игрока, во время забега собранные в нём.
-  $('score').hidden = $('best-line').hidden = state === 'menu' || watching || (joining && !online);
+  $('score').hidden = $('best-line').hidden = resting || watching || (joining && !online);
   $('score').textContent = String(score);
   $('best').textContent = String(best);
   $('carrots').textContent = String(resting || watching ? account.carrots : carrots);
@@ -73,14 +72,12 @@ function draw() {
   $('players').textContent = `Онлайн: ${players}`;
 
   $('logo').hidden = state !== 'menu' || formOpen;
-  $('thanks').hidden = state !== 'over' || form !== null || entering !== null;
   $('thanks').textContent = account.name ? `Спасибо за игру, ${account.name}!` : 'Спасибо за игру!';
-  pauseButton.hidden = state !== 'playing';
-  pauseButton.textContent = online ? 'Закончить' : 'Пауза';
+  quitButton.hidden = state !== 'playing';
   $('pad').hidden = state !== 'playing';
   $('hint').hidden = state !== 'playing' || hopsToLearn <= 0;
 
-  $('panel').hidden = !(resting || joining || state === 'paused' || offering) || view === 'shop' || boardOnly;
+  $('panel').hidden = !(resting || joining || offering) || view === 'shop' || boardOnly;
   $('shop').hidden = view !== 'shop';
   $('board').hidden = !resting || view === 'shop' || !(wide.matches || boardOnly);
   $('board-close').hidden = wide.matches;
@@ -91,10 +88,10 @@ function draw() {
 
   $('shop-open').hidden = !resting || formOpen || !known || online;
   $('board-open').hidden = !resting || formOpen || wide.matches;
-  $('online').hidden = state !== 'menu' || formOpen;
-  $('watch').hidden = state !== 'over' || !online || formOpen;
-  $('to-menu').hidden = !joining && !(state === 'over' && online);
-  $('to-menu').textContent = joining ? 'Отмена' : 'В меню';
+  $('watch').hidden = state !== 'over' || formOpen;
+  $('to-menu').hidden = !joining && state !== 'over';
+  if (joining) setButton($('to-menu'), 'close', 'Отмена');
+  else setButton($('to-menu'), 'home', 'В меню');
   $('note').hidden = formOpen || !resting || !reason;
   if (reason) $('note').textContent = REASONS[reason];
 
@@ -104,8 +101,9 @@ function draw() {
   $('keypad').classList.toggle('busy', sending);
   [...$('dots').children].forEach((dot, i) => dot.classList.toggle('on', i < code.length));
   $('name-error').hidden = !formOpen;
-  $('cancel').hidden = !formOpen || (!form && !entering && nameError.textContent !== NO_LINK);
-  $('cancel').textContent = entering ? 'Другое имя' : form ? 'Отмена' : 'Позже';
+  $('cancel').hidden = !formOpen;
+  if (entering) setButton($('cancel'), 'back', 'Другое имя');
+  else setButton($('cancel'), 'close', 'Отмена');
   saveButton.disabled = sending;
   $('offer').hidden = !offering;
   action.hidden = formOpen || offering || joining;
@@ -113,7 +111,9 @@ function draw() {
   // В меню название показывает логотип, заголовок остаётся для экранных дикторов.
   $('title').classList.toggle('visually-hidden', state === 'menu' && !form);
   // В меню правила показывают картинки.
-  $('text').hidden = state === 'menu' && !form;
+  const finished = state === 'over' && !formOpen;
+  $('text').hidden = finished || (state === 'menu' && !form);
+  $('result').hidden = $('thanks').hidden = !finished;
 
   if (entering) {
     $('title').textContent = entering.exists ? `Привет, ${entering.name}!` : `Рады знакомству, ${entering.name}!`;
@@ -125,36 +125,35 @@ function draw() {
     $('text').textContent = 'С именем и этими цифрами ты войдёшь с любого устройства.';
   } else if (form === 'sign') {
     $('title').textContent = 'Кто играет?';
-    $('text').textContent = wantsOnline ? 'Имя увидят другие игроки.' : 'У каждого игрока свои рекорды и морковки.';
+    $('text').textContent = 'Имя увидят другие игроки.';
   } else if (state === 'menu') {
     $('title').textContent = 'Спаси кролика';
-    action.textContent = 'Играть';
+    setButton(action, 'play', 'Играть');
   } else if (joining) {
-    $('title').textContent = 'Общий мир';
+    $('title').textContent = 'Выходим на дорогу';
     $('text').textContent = online && score ? 'Связь пропала. Возвращаемся…' : 'Заходим…';
-  } else if (state === 'paused') {
-    $('title').textContent = 'Пауза';
-    $('text').textContent = 'Машины подождут.';
-    action.textContent = 'Продолжить';
   } else if (offering) {
     $('title').textContent = 'Кролика сбили';
     $('text').textContent = `Пройдено: ${rows(score)}. Можно продолжить с этого места.`;
     $('seconds').textContent = String(secondsLeft);
     $('time-bar').style.transform = `scaleX(${(secondsLeft - 1) / (CFG.reviveSeconds - 1)})`;
   } else if (state === 'over') {
-    $('title').textContent = isRecord ? 'Новый рекорд!' : online ? 'Забег окончен' : 'Кролика сбили';
-    $('text').textContent = `Пройдено: ${rows(score)}. Морковок собрано: ${carrots}.`;
-    action.textContent = 'Ещё раз';
+    $('title').textContent = isRecord ? 'Новый рекорд!' : 'Забег окончен';
+    $('result-rows').textContent = String(score);
+    $('rows-word').textContent = word(score, 'ряд', 'ряда', 'рядов');
+    $('result-carrots').textContent = String(carrots);
+    $('carrots-word').textContent = word(carrots, 'морковка', 'морковки', 'морковок');
+    setButton(action, 'again', 'Ещё раз');
   }
 
   const you = account.board?.you;
   $('place').hidden = state !== 'over' || formOpen || wide.matches || !you;
   if (you) $('place').textContent = `Твоё место: ${you.place}. ${goal(you)}`;
 
-  drawAccount(!resting || formOpen);
+  drawAccount(state !== 'menu' || formOpen);
   drawBoard(account);
   if (view === 'shop') shop.draw();
-  game.sound.setQuiet(state === 'paused' || state === 'crashed' || offering || state === 'ad' || state === 'over');
+  game.sound.setQuiet(state === 'crashed' || offering || state === 'ad' || state === 'over');
   fit();
 }
 
@@ -176,11 +175,11 @@ function drawAccount(hidden: boolean) {
   if (!name) return;
   const locked = status === 'locked';
   $('player').textContent = player?.name ?? name;
-  // Соединение с общим миром открыто от имени этого игрока: сменить его можно в меню.
+  // Соединение открыто от имени этого игрока: сменить его можно в меню.
   $('switch').hidden = shown.online;
-  $('switch').textContent = locked ? 'Войти' : 'Сменить игрока';
+  setButton($('switch'), locked ? 'user' : 'swap', locked ? 'Войти' : 'Другой игрок');
   $('set-pin').hidden = shown.online || locked || player?.hasPin === undefined;
-  $('set-pin').textContent = player?.hasPin ? 'Сменить PIN' : 'Придумать PIN';
+  setButton($('set-pin'), 'lock', player?.hasPin ? 'Сменить PIN' : 'Придумать PIN');
   $('stats').textContent = locked
     ? 'Войди, чтобы игры снова сохранялись.'
     : status === 'offline'
@@ -221,19 +220,11 @@ function show(next: typeof view) {
 }
 
 game.onChange = (snapshot) => {
-  const opened = snapshot.state === 'over' && shown.state !== 'over';
   // Сервер не узнал устройство: проверяем вход, чтобы предложить ввести PIN.
   if (snapshot.reason === 'denied' && shown.reason !== 'denied') void account.sync();
-  if (opened) postponed = false;
   shown = snapshot;
-  if (opened) {
-    entering = null;
-    code = nameError.textContent = '';
-  }
   draw();
-  if (opened && asking()) nameInput.focus({ preventScroll: true });
 };
-game.onGameOver = (result) => account.record(result);
 game.onSaved = () => void account.sync();
 account.onChange = () => {
   if (account.player) game.raiseBest(account.player.best);
@@ -269,7 +260,7 @@ function suggest(names: string[]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'secondary';
-      button.textContent = name;
+      setButton(button, 'user', name);
       button.addEventListener('click', () => {
         nameInput.value = name;
         nameForm.requestSubmit();
@@ -347,10 +338,10 @@ async function sendCode() {
     nameError.textContent = error;
     return draw();
   }
-  const join = wantsOnline;
-  wantsOnline = false;
+  const join = wantsPlay;
+  wantsPlay = false;
   closeForm();
-  if (join) void playOnline();
+  if (join) void play();
 }
 
 for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back']) {
@@ -358,8 +349,10 @@ for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back']
   if (button instanceof HTMLButtonElement) {
     button.type = 'button';
     button.className = 'secondary';
-    button.textContent = key === 'back' ? '⌫' : key;
-    if (key === 'back') button.setAttribute('aria-label', 'Стереть');
+    if (key === 'back') {
+      setButton(button, 'erase', '');
+      button.setAttribute('aria-label', 'Стереть');
+    } else button.textContent = key;
     button.addEventListener('click', () => typeDigit(key));
   }
   $('digits').append(button);
@@ -382,8 +375,7 @@ $('cancel').addEventListener('click', () => {
     draw();
     return nameInput.focus({ preventScroll: true });
   }
-  if (!form) postponed = true;
-  wantsOnline = false;
+  wantsPlay = false;
   closeForm();
 });
 
@@ -407,7 +399,7 @@ $('give-up').addEventListener('click', () => game.finish());
 // Вкладку закрыли во время выбора: результат не должен пропасть.
 window.addEventListener('pagehide', () => game.finish());
 
-async function playOnline() {
+async function play() {
   if (account.name) {
     game.prepareWorld();
     const token = await account.token();
@@ -416,22 +408,21 @@ async function playOnline() {
     if (token) return game.enterWorld(token, account.name);
     game.leaveWorld();
   }
-  wantsOnline = true;
+  wantsPlay = true;
   openForm('sign', account.name ?? '');
 }
-$('online').addEventListener('click', () => void playOnline());
 $('to-menu').addEventListener('click', () => game.leaveWorld());
 
 $('watch').addEventListener('click', () => game.watch(0));
 $('watch-prev').addEventListener('click', () => game.watch(-1));
 $('watch-next').addEventListener('click', () => game.watch(1));
-$('watch-play').addEventListener('click', () => game.start());
+$('watch-play').addEventListener('click', () => game.again());
 $('watch-menu').addEventListener('click', () => game.leaveWorld());
 
 function confirm() {
   if (asking() || view !== 'main') return;
-  if (game.state === 'paused') game.togglePause();
-  else if (game.state === 'menu' || game.state === 'over' || game.state === 'watching') game.start();
+  if (game.state === 'menu') void play();
+  else game.again();
   action.blur();
 }
 
@@ -456,10 +447,9 @@ musicButton.addEventListener('click', () => {
   showMusic(game.sound.toggleMusic());
   musicButton.blur();
 });
-pauseButton.addEventListener('click', () => {
-  if (shown.online) game.quit();
-  else game.pause();
-  pauseButton.blur();
+quitButton.addEventListener('click', () => {
+  game.quit();
+  quitButton.blur();
 });
 
 bindInput(canvas, $('pad'), {
@@ -471,19 +461,17 @@ bindInput(canvas, $('pad'), {
     }
   },
   confirm,
-  pause: () => (view === 'main' ? game.togglePause() : show('main')),
+  back: () => {
+    if (view !== 'main') show('main');
+  },
   mute,
   isPlaying: () => game.state === 'playing',
 });
 
-window.addEventListener('blur', () => game.pause());
 // Браузер разрешает звук только после первого действия игрока.
 for (const type of ['pointerup', 'keydown', 'click'])
   window.addEventListener(type, () => game.sound.unlock());
-document.addEventListener('visibilitychange', () => {
-  game.sound.playMusic();
-  if (document.hidden) game.pause();
-});
+document.addEventListener('visibilitychange', () => game.sound.playMusic());
 window.addEventListener('online', () => void account.sync());
 
 // Одни и те же картинки стоят в меню и поверх первой игры.

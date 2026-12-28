@@ -1,10 +1,9 @@
 /**
- * Аккаунт игрока. Имя, ключ входа и ещё не отправленные игры лежат в localStorage,
- * поэтому сохраняются между запусками и не теряются без связи с сервером.
+ * Аккаунт игрока. Имя и ключ входа лежат в localStorage. Там же могли остаться
+ * неотправленные игры из прежнего одиночного режима: их ещё нужно передать серверу.
  */
 const PROFILE_KEY = 'rabbit-run.profile';
 const QUEUE_KEY = 'rabbit-run.games';
-const MAX_QUEUE = 200;
 
 export interface GameResult {
   score: number;
@@ -72,10 +71,6 @@ function load<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-
-/** crypto.randomUUID недоступен по http в локальной сети, а getRandomValues работает везде. */
-const newId = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 export class Account {
   status: Status = 'idle';
@@ -156,13 +151,6 @@ export class Account {
     } catch (error) {
       return explain(error);
     }
-  }
-
-  record(result: GameResult) {
-    this.queue.push({ ...result, id: newId(), name: this.name, playedAt: Date.now() });
-    this.queue = this.queue.slice(-MAX_QUEUE);
-    this.save();
-    void this.sync();
   }
 
   /** Таблица рекордов открыта и гостям. */

@@ -35,7 +35,7 @@ export class World {
 
   constructor(private scene: THREE.Scene) {}
 
-  /** Начинает новую дорогу: свою или, если переданы ряды, общую с сервера. */
+  /** Начинает новую дорогу: общую с сервера или, если рядов нет, свою для вида в меню. */
   reset(online?: { rows: RowSpec[]; center: number }) {
     for (const row of this.rows.values()) this.scene.remove(row.group);
     this.rows.clear();
@@ -77,21 +77,6 @@ export class World {
 
   isBlocked(col: number, index: number) {
     return Math.abs(col) > CFG.maxCol || (this.rows.get(index)?.blocked.has(col) ?? true);
-  }
-
-  /**
-   * Ближайшая безопасная клетка на траве: сначала позади, чтобы не дарить ряды.
-   * Позади всегда последний ряд травы перед дорогой, поэтому выход вперёд открыт.
-   */
-  safeSpot(col: number, row: number) {
-    for (const step of [-1, 1]) {
-      for (let r = row; this.rows.has(r); r += step) {
-        if (this.rows.get(r)!.road) continue;
-        for (let d = 0; d <= CFG.maxCol * 2; d++)
-          for (const c of [col - d, col + d]) if (!this.isBlocked(c, r)) return { col: c, row: r };
-      }
-    }
-    return { col: 0, row: 0 };
   }
 
   takeCarrot(col: number, index: number) {

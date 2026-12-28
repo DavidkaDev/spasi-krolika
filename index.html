@@ -4,7 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#bfe6f5" />
-    <title>Спаси кролика</title>
+    <title>Спаси кролика: проведи его через дорогу вместе с друзьями</title>
+    <meta name="description" content="Проведи кролика через дорогу и не попади под машину. Все игроки на одной дороге, прямо в браузере, на телефоне и ноутбуке." />
+    <link rel="canonical" href="https://spasi-krolika.tenzo.run/" />
+    <!-- Картинку рисует scripts/preview.js. После замены увеличьте v, иначе мессенджеры покажут старую. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Спаси кролика" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:url" content="https://spasi-krolika.tenzo.run/" />
+    <meta property="og:title" content="Спасёшь его? 🐰 Один неверный прыжок, и всё" />
+    <meta property="og:description" content="Все игроки на одной дороге. Сколько рядов пройдёшь ты?" />
+    <meta property="og:image" content="https://spasi-krolika.tenzo.run/og.jpg?v=1" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Кролик прыгает через дорогу перед грузовиком" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   </head>
   <body>
@@ -28,7 +43,7 @@
     </div>
 
     <div class="tools">
-      <button id="pause" type="button" hidden>Пауза</button>
+      <button id="quit" type="button" data-icon="flag" aria-label="Закончить забег" hidden>Закончить</button>
       <button id="music" class="icon" type="button" aria-label="Музыка">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13" /><circle cx="6.500" cy="18" r="2.500" /><circle cx="17.500" cy="16" r="2.500" /></svg>
       </button>
@@ -38,15 +53,21 @@
     </div>
 
     <main id="panel" class="panel">
-      <img id="logo" src="/logo.svg" alt="" width="890" height="660" />
+      <header class="sign">
+        <img id="logo" src="/logo.svg" alt="" width="890" height="660" />
+        <h1 id="title">Спаси кролика</h1>
+      </header>
       <p id="thanks" hidden></p>
-      <h1 id="title">Спаси кролика</h1>
       <p id="text"></p>
+      <div id="result" hidden>
+        <p><i data-icon="flag"></i><b id="result-rows"></b><span id="rows-word"></span></p>
+        <p><i data-icon="carrot"></i><b id="result-carrots"></b><span id="carrots-word"></span></p>
+      </div>
       <form id="name-form" novalidate hidden>
         <label for="name">Имя</label>
         <input id="name" type="text" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" aria-describedby="name-error" />
         <div id="names" role="group" aria-label="Уже есть такие игроки" hidden></div>
-        <button id="name-save" class="primary" type="submit">Дальше</button>
+        <button id="name-save" class="primary" type="submit" data-icon="next">Дальше</button>
       </form>
       <div id="keypad" hidden>
         <div id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -57,19 +78,18 @@
       <div id="offer" hidden>
         <p id="countdown"><span id="seconds">15</span> сек.</p>
         <div class="time"><div id="time-bar"></div></div>
-        <button id="revive" class="primary" type="button">Возродиться за рекламу</button>
-        <button id="give-up" class="link" type="button">Не возрождаться</button>
+        <button id="revive" class="primary" type="button" data-icon="film">Возродиться за рекламу</button>
+        <button id="give-up" class="link" type="button" data-icon="close">Не возрождаться</button>
       </div>
       <p id="place" hidden></p>
       <p id="note" role="alert" hidden></p>
       <button id="action" class="primary" type="button">Играть</button>
-      <button id="online" class="secondary wide" type="button">Играть вместе</button>
-      <button id="watch" class="secondary wide" type="button" hidden>Смотреть за другими</button>
-      <div class="pair">
-        <button id="shop-open" class="secondary" type="button" hidden>Мой кролик</button>
-        <button id="board-open" class="secondary" type="button">Рекорды</button>
+      <button id="watch" class="secondary wide" type="button" data-icon="eye" hidden>Смотреть за другими</button>
+      <div class="pair tiles">
+        <button id="shop-open" class="tile" type="button" data-icon="shirt" hidden>Мой кролик</button>
+        <button id="board-open" class="tile" type="button" data-icon="trophy">Рекорды</button>
+        <button id="to-menu" class="tile" type="button" hidden>В меню</button>
       </div>
-      <button id="to-menu" class="link" type="button" hidden>В меню</button>
       <section id="account" hidden>
         <p><b id="player"></b></p>
         <p id="stats"></p>
@@ -78,23 +98,23 @@
           <button id="set-pin" class="link" type="button" hidden></button>
         </p>
         <details id="history" hidden>
-          <summary>Последние игры</summary>
+          <summary data-icon="clock">Последние игры</summary>
           <ul id="recent"></ul>
         </details>
       </section>
       <details id="help">
-        <summary>Как управлять</summary>
+        <summary data-icon="help">Как управлять</summary>
         <div class="controls"></div>
       </details>
     </main>
 
     <section id="shop" class="panel" aria-labelledby="shop-title" hidden>
-      <h2 id="shop-title" class="visually-hidden">Мой кролик</h2>
+      <header class="sign"><h2 id="shop-title">Мой кролик</h2></header>
       <p id="balance"></p>
       <div class="picker">
-        <button id="prev" class="secondary" type="button" aria-label="Предыдущий костюм">‹</button>
+        <button id="prev" class="secondary" type="button" data-icon="prev" aria-label="Предыдущий костюм"></button>
         <p aria-live="polite"><b id="costume"></b><span id="position"></span></p>
-        <button id="next" class="secondary" type="button" aria-label="Следующий костюм">›</button>
+        <button id="next" class="secondary" type="button" data-icon="forth" aria-label="Следующий костюм"></button>
       </div>
       <button id="take" class="primary" type="button"></button>
       <div id="colors" role="group" aria-label="Цвет кролика">
@@ -104,26 +124,26 @@
         </label>
       </div>
       <p id="shop-message" role="status"></p>
-      <button id="shop-close" class="link" type="button">Назад</button>
+      <button id="shop-close" class="link" type="button" data-icon="back">Назад</button>
     </section>
 
     <aside id="board" class="panel" aria-labelledby="board-title" hidden>
-      <h2 id="board-title">Рекорды</h2>
+      <header class="sign"><h2 id="board-title" data-icon="trophy">Рекорды</h2></header>
       <ol id="top" class="board"></ol>
       <ol id="mine" class="board"></ol>
       <p id="board-note"></p>
-      <button id="board-close" class="link" type="button">Назад</button>
+      <button id="board-close" class="link" type="button" data-icon="back">Назад</button>
     </aside>
 
     <section id="watch-bar" class="panel" aria-label="Смотреть за другими" hidden>
       <div class="picker">
-        <button id="watch-prev" class="secondary" type="button" aria-label="Предыдущий игрок">‹</button>
+        <button id="watch-prev" class="secondary" type="button" data-icon="prev" aria-label="Предыдущий игрок"></button>
         <p aria-live="polite"><b id="watch-name"></b><span id="watch-score"></span></p>
-        <button id="watch-next" class="secondary" type="button" aria-label="Следующий игрок">›</button>
+        <button id="watch-next" class="secondary" type="button" data-icon="forth" aria-label="Следующий игрок"></button>
       </div>
       <div class="pair">
-        <button id="watch-play" class="primary" type="button">Играть</button>
-        <button id="watch-menu" class="secondary" type="button">В меню</button>
+        <button id="watch-play" class="primary" type="button" data-icon="play">Играть</button>
+        <button id="watch-menu" class="secondary" type="button" data-icon="home">В меню</button>
       </div>
     </section>
 
@@ -210,8 +230,8 @@
           </svg>
           <span><b>Связаться с Давидом</b><small>+7 707 400 08 04</small></span>
         </a>
-        <button id="ad-back" class="primary" type="button" hidden>Вернуть кролика</button>
-        <button id="ad-close" class="link" type="button">Закрыть и не возрождаться</button>
+        <button id="ad-back" class="primary" type="button" data-icon="again" hidden>Вернуть кролика</button>
+        <button id="ad-close" class="link" type="button" data-icon="close">Закрыть и не возрождаться</button>
       </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
