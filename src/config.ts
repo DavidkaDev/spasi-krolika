@@ -5,7 +5,7 @@ import shared from '../server/balance.json';
  *
  * - tile: размер клетки; maxCol: кролик ходит по колонкам от -maxCol до +maxCol
  * - hopTime: длительность прыжка, с; rabbitHalfX/Z: половины «тела» для столкновений
- * - rowsBehind: рядов позади; maxRetreat: на сколько рядов можно отступить от результата
+ * - rowsBehind: рядов позади кролика
  * - hardestRow: ряд, на котором сложность достигает максимума
  * - speedMin/Max: скорость машин; speedBonus: прибавка на максимальной сложности
  * - lanesEasy/Hard: полос подряд в начале и на максимальной сложности
@@ -17,5 +17,5 @@ export const CFG = {
   ...shared,
   hopHeight: 0.9,
   /** Сколько рядов рисовать впереди. */
-  rowsAhead: 19,
+  rowsAhead: 24,
 };

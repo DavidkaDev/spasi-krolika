@@ -494,7 +494,7 @@ window.addEventListener('online', () => void account.sync());
 const pictures = $<HTMLTemplateElement>('controls').content;
 help.querySelector('.controls')!.append(pictures.cloneNode(true));
 $('hint').append(pictures.cloneNode(true));
-help.open = hopsToLearn > 0;
+help.open = hopsToLearn > 0 && !account.name;
 
 showMute(game.sound.muted);
 showMusic(game.sound.musicOn);

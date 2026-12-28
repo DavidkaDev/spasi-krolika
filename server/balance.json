@@ -5,7 +5,6 @@
   "rabbitHalfX": 0.32,
   "rabbitHalfZ": 0.35,
   "rowsBehind": 9,
-  "maxRetreat": 5,
   "hardestRow": 120,
   "speedMin": 4,
   "speedMax": 8,

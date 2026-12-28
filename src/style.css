@@ -300,11 +300,9 @@ h1 {
 }
 
 .poster {
-  padding: 28px 20px 76px;
+  padding: 28px 20px 132px;
   border-radius: 12px;
-  background:
-    radial-gradient(circle at 50% 110%, #ffc21a 0 34%, transparent 34.5%),
-    var(--paper);
+  background: var(--paper);
 }
 
 .poster h2 {
@@ -326,11 +324,13 @@ h1 {
 
 .billboard img {
   position: absolute;
-  bottom: 14px;
+  bottom: 30px;
   left: 50%;
-  width: 84px;
-  height: 84px;
-  margin-left: -42px;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  border: 6px solid #ffc21a;
+  border-radius: 50%;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -425,6 +425,15 @@ h1 {
   #ad-contact {
     min-height: 56px;
     margin-top: 14px;
+  }
+}
+
+@media (max-height: 460px) {
+  #ad {
+    padding-block: 8px;
+  }
+  .poster p {
+    display: none;
   }
 }
 

@@ -51,7 +51,7 @@ export class World {
     this.ensure(this.center);
   }
 
-  /** Достраивает ряды впереди и убирает те, что остались далеко позади. */
+  /** Рисует ряды вокруг ряда center и убирает далёкие. Описания остаются: назад можно вернуться. */
   ensure(center: number) {
     this.center = center;
     const last = center + CFG.rowsAhead;
@@ -59,15 +59,20 @@ export class World {
       const spec = this.builder.build();
       this.specs.set(spec.index, spec);
     }
-    for (const [index, spec] of this.specs) {
-      if (index < center - CFG.rowsBehind) {
-        this.specs.delete(index);
-        this.eaten.delete(index);
-        const row = this.rows.get(index);
-        if (row) this.scene.remove(row.group);
-        this.rows.delete(index);
-      } else if (index <= last && !this.rows.has(index)) this.draw(spec);
+    for (const [index, row] of this.rows) {
+      if (index >= center - CFG.rowsBehind && index <= last) continue;
+      this.scene.remove(row.group);
+      this.rows.delete(index);
     }
+    for (let index = center - CFG.rowsBehind; index <= last; index++) {
+      const spec = this.specs.get(index);
+      if (spec && !this.rows.has(index)) this.draw(spec);
+    }
+  }
+
+  /** Дорога держится вокруг кролика, куда бы он ни шёл. */
+  follow(row: number) {
+    if (row !== this.center) this.ensure(row);
   }
 
   isBlocked(col: number, index: number) {

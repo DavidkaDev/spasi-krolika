@@ -46,6 +46,11 @@ export class Game {
   private readonly rabbit = new Rabbit(this.scene);
   private readonly others = new Others(this.scene);
   private readonly particles = new Particles(this.scene);
+  /** Земля под рядами: за краем дороги видна трава, а не пустота. */
+  private readonly base = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 400),
+    new THREE.MeshLambertMaterial({ color: 0x6aa945 }),
+  );
   private readonly focus = new THREE.Vector3();
   private readonly point = new THREE.Vector3();
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -115,6 +120,9 @@ export class Game {
     s.normalBias = 0.04;
     this.sun.castShadow = true;
     this.scene.add(this.sun, this.sun.target);
+
+    this.base.rotation.x = -Math.PI / 2;
+    this.scene.add(this.base);
 
     this.world.reset();
     this.focus.z = this.menuShift;
@@ -208,7 +216,7 @@ export class Game {
     this.score = msg.score;
     this.carrots = msg.carrots;
     this.truth = { ack: msg.ack, col: msg.col, row: msg.row };
-    this.world.reset({ rows: msg.rows, center: Math.max(msg.score, msg.row) });
+    this.world.reset({ rows: msg.rows, center: msg.row });
     for (const index of msg.eaten) this.world.hideCarrot(index);
     this.others.clear();
     this.particles.clear();
@@ -246,9 +254,10 @@ export class Game {
 
   private follow() {
     const rabbit = this.others.get(this.target.id);
-    if (!rabbit || rabbit.row <= this.target.score) return;
+    if (!rabbit) return;
+    this.world.follow(rabbit.row);
+    if (rabbit.row <= this.target.score) return;
     this.target.score = rabbit.row;
-    this.world.ensure(rabbit.row);
     this.emit();
   }
 
@@ -346,8 +355,8 @@ export class Game {
     const step = STEP[dir];
     const col = this.rabbit.col + step.col;
     const row = this.rabbit.row + step.row;
-    const tooFarBack = row < Math.max(0, this.score - CFG.maxRetreat);
-    this.rabbit.hop(dir, tooFarBack || this.world.isBlocked(col, row));
+    // Назад можно идти до самого старта.
+    this.rabbit.hop(dir, row < 0 || this.world.isBlocked(col, row));
     // Прыжок виден сразу, сервер проверяет его следом.
     this.link?.hop(dir);
     this.sound.hop();
@@ -365,6 +374,7 @@ export class Game {
     this.particles.update(dt);
     this.shake = Math.max(0, this.shake - dt * 2.2);
 
+    if (this.state !== 'watching') this.world.follow(this.rabbit.row);
     if (this.state === 'playing') this.play(dt, landed);
     else if (this.state === 'crashed') {
       this.crashTimer -= dt;
@@ -426,7 +436,6 @@ export class Game {
       }
       if (rabbit.row > this.score) {
         this.score = rabbit.row;
-        world.ensure(this.score);
         this.emit();
       }
       if (this.queued) {
@@ -572,6 +581,8 @@ export class Game {
     this.sun.target.position.set(sx, 0, sz - 8);
     this.sun.position.set(sx - 16, 30, sz + 6);
 
+    this.base.position.set(f.x, -0.6, f.z);
+
     this.liftAbovePanel();
     this.renderer.render(this.scene, this.camera);
   }
@@ -583,7 +594,8 @@ export class Game {
     this.camera.updateMatrixWorld();
     this.point.set(at.x, 0, at.z).project(this.camera);
     const feet = ((1 - this.point.y) / 2) * h + this.lift;
-    const goal = Math.max(0, Math.min(h * 0.45, feet + h * 0.035 - this.clearTop));
+    const wanted = this.state === 'menu' || this.state === 'watching';
+    const goal = wanted ? Math.max(0, Math.min(h * 0.45, feet + h * 0.035 - this.clearTop)) : 0;
     this.lift += (goal - this.lift) * 0.15;
     if (this.lift < 0.5) this.camera.clearViewOffset();
     else this.camera.setViewOffset(w, h, 0, this.lift, w, h);

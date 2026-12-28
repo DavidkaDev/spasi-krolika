@@ -59,7 +59,7 @@ export class Music {
   /** quiet: игра на паузе или закончилась, музыка звучит глухо, будто за стеной. */
   set(on: boolean, quiet: boolean) {
     const now = this.ctx.currentTime;
-    this.out.gain.setTargetAtTime(!on ? 0 : quiet ? 0.3 : 0.5, now, 0.12);
+    this.out.gain.setTargetAtTime(!on ? 0 : quiet ? 0.6 : 1, now, 0.12);
     this.tone.frequency.setTargetAtTime(quiet ? 700 : 9000, now, 0.12);
     if (on && !this.timer) {
       this.next = now + 0.08;

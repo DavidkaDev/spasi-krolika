@@ -16,7 +16,7 @@ type size struct{ Length, Width float64 }
 
 var cfg = func() (c struct {
 	Tile, HopTime, RabbitHalfX, RabbitHalfZ    float64
-	MaxCol, RowsBehind, MaxRetreat, HardestRow int
+	MaxCol, RowsBehind, HardestRow             int
 	SpeedMin, SpeedMax, SpeedBonus             float64
 	LanesEasy, LanesHard, GapBase, GapPerSpeed float64
 	GapExtraEasy, GapExtraHard, LaneHalf       float64

@@ -140,6 +140,48 @@ func TestHopsFollowClientTime(t *testing.T) {
 	}
 }
 
+// После возрождения позади рекорда можно вернуться до самого старта, и дорога там есть.
+func TestWalkBack(t *testing.T) {
+	w, _ := testWorld(4)
+	p := &fakePeer{}
+	w.join(1, "Аня", "cap", "#ff0000", p)
+	r := w.runners[1]
+	w.road.ensure(60)
+	for _, row := range w.road.rows {
+		row.Vehicles, row.blocked = nil, map[int]bool{}
+	}
+	w.with(1, p, func(r *runner) {
+		r.score = 40
+		w.place(r, 0, 30)
+		w.sendSpawn(r)
+	})
+	known := map[int]bool{}
+	_, spawn := count[spawnMsg](p)
+	for _, row := range spawn.Rows {
+		known[row.Index] = true
+	}
+	if known[20] || !known[21] || !known[40+rowsAhead] {
+		t.Fatalf("spawn rows %d..%d", r.rowsFrom, r.rowsTo)
+	}
+	for range 30 {
+		w.press(1, p, "down")
+		w.skip(0.5)
+		for _, msg := range p.msgs {
+			if m, ok := msg.(tickMsg); ok {
+				for _, row := range m.Rows {
+					known[row.Index] = true
+				}
+			}
+		}
+		if !known[r.row-cfg.RowsBehind] {
+			t.Fatalf("no ground behind row %d", r.row)
+		}
+	}
+	if r.row != 0 || r.score != 40 || r.rowsFrom != -cfg.RowsBehind {
+		t.Fatalf("row %d score %d from %d", r.row, r.score, r.rowsFrom)
+	}
+}
+
 // toRoad ставит кролика на первую дорогу и ждёт столкновения.
 func (w *World) toRoad(r *runner) {
 	row := 3

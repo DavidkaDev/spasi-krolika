@@ -81,7 +81,8 @@ type runner struct {
 
 	// changed: в этом тике другим нужно показать новое состояние.
 	changed, tell bool
-	rowsTo        int
+	// Ряды, о которых игрок уже знает.
+	rowsFrom, rowsTo int
 
 	// Зритель: забег закончен, игрок смотрит за другим кроликом.
 	watching bool
@@ -362,11 +363,11 @@ func (r *runner) focus() (row, far int) {
 // window собирает ряды вокруг игрока для новой сцены.
 func (w *World) window(r *runner) (rows []*Row, eaten []int) {
 	row, far := r.focus()
-	from := row - cfg.RowsBehind
+	r.rowsFrom = max(row, 0) - cfg.RowsBehind
 	r.rowsTo = far + rowsAhead
 	w.road.ensure(r.rowsTo)
 	eaten = []int{}
-	for i := from; i <= r.rowsTo; i++ {
+	for i := r.rowsFrom; i <= r.rowsTo; i++ {
 		if row := w.road.rows[i]; row != nil {
 			rows = append(rows, row)
 			if w.hidden(r, row) {
@@ -499,7 +500,7 @@ func (w *World) begin(r *runner, h hop) {
 	step := steps[h.dir]
 	col, row := r.col+step[0], r.row+step[1]
 	w.road.ensure(row + 1)
-	if row >= max(0, r.score-cfg.MaxRetreat) && !w.road.isBlocked(col, row) {
+	if row >= 0 && !w.road.isBlocked(col, row) {
 		r.col, r.row = col, row
 	}
 	r.dir, r.ack = h.dir, h.n
@@ -617,16 +618,24 @@ func (w *World) update(r *runner, online int, eaten, grown []int) {
 		if r.tell {
 			msg.You = &youView{r.ack, r.col, r.row, r.carrots}
 		}
-		if _, far := r.focus(); far+rowsAhead > r.rowsTo {
-			last := far + rowsAhead
-			w.road.ensure(last)
-			for i := r.rowsTo + 1; i <= last; i++ {
+		row, far := r.focus()
+		add := func(from, to int) {
+			for i := from; i <= to; i++ {
 				msg.Rows = append(msg.Rows, w.road.rows[i])
 				if w.hidden(r, w.road.rows[i]) {
 					msg.Eaten = append(msg.Eaten, i)
 				}
 			}
+		}
+		if last := far + rowsAhead; last > r.rowsTo {
+			w.road.ensure(last)
+			add(r.rowsTo+1, last)
 			r.rowsTo = last
+		}
+		// После возрождения игрок знает не всю дорогу: если он пошёл назад, досылаем её.
+		if first := row - cfg.RowsBehind; first < r.rowsFrom {
+			add(first, r.rowsFrom-1)
+			r.rowsFrom = first
 		}
 		msg.Eaten = append(msg.Eaten, eaten...)
 		for _, i := range grown {
