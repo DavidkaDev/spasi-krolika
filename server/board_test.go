@@ -8,11 +8,7 @@ import (
 )
 
 func TestBoard(t *testing.T) {
-	store, err := openStore(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTest(t, filepath.Join(t.TempDir(), "t.db"))
 	ctx := context.Background()
 
 	if b, err := store.Board(ctx, 0); err != nil || len(b.Top) != 0 || b.You != nil {

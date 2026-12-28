@@ -31,16 +31,21 @@ type API struct {
 	world *World
 	// logins ограничивает подбор PIN с одного адреса.
 	logins limiter
+	// lines: игроки общего мира, до которых не доходит WebSocket.
+	lines lines
 }
 
 func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/name", a.name)
+	mux.HandleFunc("POST /api/names", a.names)
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/pin", a.auth(a.setPin))
 	mux.HandleFunc("GET /api/me", a.auth(a.me))
 	mux.HandleFunc("POST /api/games", a.auth(a.saveGame))
 	mux.HandleFunc("GET /api/board", a.board)
 	mux.HandleFunc("GET /api/online", a.online)
+	mux.HandleFunc("POST /api/live", a.listen)
+	mux.HandleFunc("POST /api/live/{line}", a.say)
 	mux.HandleFunc("POST /api/buy", a.auth(a.costume(a.store.Buy)))
 	mux.HandleFunc("POST /api/color", a.auth(a.color))
 	mux.HandleFunc("POST /api/costume", a.auth(a.costume(a.store.Wear)))
@@ -80,6 +85,25 @@ func (a *API) name(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(w, http.StatusOK, map[string]bool{"exists": true})
 	}
+}
+
+// names подсказывает имена игроков при вводе.
+func (a *API) names(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	names := []string{}
+	if prefix := strings.TrimLeft(in.Name, " "); prefix != "" && utf8.RuneCountInString(prefix) <= 20 {
+		var err error
+		if names, err = a.store.Names(r.Context(), prefix); err != nil {
+			internal(w, err)
+			return
+		}
+	}
+	reply(w, http.StatusOK, map[string][]string{"names": names})
 }
 
 func (a *API) login(w http.ResponseWriter, r *http.Request) {

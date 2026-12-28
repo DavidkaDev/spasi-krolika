@@ -1,5 +1,6 @@
 import type { Direction } from './rabbit';
 import type { RowSpec } from './road';
+import { Stream } from './stream';
 
 export interface Spawn {
   ack: number;
@@ -81,9 +82,12 @@ const MAX_ATTEMPTS = 6;
 /** Сервер шлёт хотя бы одно сообщение в секунду: долгая тишина означает обрыв. */
 const SILENCE = 5;
 
+/** WebSocket до сервера не доходит, а запасной путь работает: дальше сразу идём им. */
+let useStream = false;
+
 /** Соединение с общим миром: часы сервера, прыжки, восстановление связи. */
 export class Online {
-  private socket: WebSocket | null = null;
+  private socket: WebSocket | Stream | null = null;
   private closed = false;
   private attempts = 0;
   private hops = 0;
@@ -160,15 +164,19 @@ export class Online {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(msg));
   }
 
-  private connect() {
+  private connect(plain = useStream) {
     clearInterval(this.timer);
     clearTimeout(this.retry);
-    const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/online`);
+    const socket = plain
+      ? new Stream()
+      : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/online`);
+    let opened = false;
     this.socket = socket;
     this.samples = [];
     this.lastSeen = seconds();
 
     socket.onopen = () => {
+      opened = true;
       this.send({ k: 'hello', token: this.token });
       // Первые замеры часов идут часто, потом хватает редких.
       let n = 0;
@@ -179,23 +187,27 @@ export class Online {
         if (!document.hidden && seconds() - this.lastSeen > SILENCE) this.drop(socket);
       }, 250);
     };
-    socket.onmessage = (e) => {
+    socket.onmessage = (e: { data: string }) => {
       if (socket !== this.socket || this.closed) return;
       // После сна вкладки накопленные сообщения приходят раньше проверки тишины.
       this.lastSeen = seconds();
-      this.receive(JSON.parse(e.data as string) as Inbound);
+      useStream = plain;
+      this.receive(JSON.parse(e.data) as Inbound);
     };
-    socket.onclose = (e) => this.lose(socket, CLOSED[e.code], e.reason);
+    socket.onclose = (e: { code: number; reason: string }) => {
+      if (!plain && !opened && socket === this.socket && !this.closed) this.connect(true);
+      else this.lose(socket, CLOSED[e.code], e.reason);
+    };
   }
 
   /** Обрыв без ответа: браузер может ждать закрытия очень долго. */
-  private drop(socket: WebSocket) {
+  private drop(socket: WebSocket | Stream) {
     socket.onclose = null;
     socket.close();
     this.lose(socket);
   }
 
-  private lose(socket: WebSocket, failure?: Failure, reason = '') {
+  private lose(socket: WebSocket | Stream, failure?: Failure, reason = '') {
     if (socket !== this.socket || this.closed) return;
     this.socket = null;
     clearInterval(this.timer);

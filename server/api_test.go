@@ -20,11 +20,7 @@ type response struct {
 
 func newServer(t *testing.T, path string) http.Handler {
 	t.Helper()
-	store, err := openStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
+	store := openTest(t, path)
 	world := newWorld(1, func(id int64, g Game) error { return store.SaveGame(context.Background(), id, g) })
 	return newHandler(store, world, t.TempDir())
 }

@@ -132,6 +132,15 @@ export class Account {
     }
   }
 
+  /** Имена, которые начинаются так же. Без связи подсказок просто нет. */
+  async suggest(name: string) {
+    try {
+      return (await request<{ names: string[] }>('POST', '/api/names', null, { name })).names;
+    } catch {
+      return [];
+    }
+  }
+
   /** Входит или создаёт игрока. Возвращает текст ошибки или null. */
   async signIn(name: string, pin: string, best: number) {
     try {

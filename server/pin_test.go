@@ -63,11 +63,7 @@ func TestPinProtectsAccount(t *testing.T) {
 }
 
 func TestPinGuessingIsLocked(t *testing.T) {
-	store, err := openStore(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTest(t, filepath.Join(t.TempDir(), "t.db"))
 	ctx := context.Background()
 	token, id, err := store.Login(ctx, "Аня", testPin, 0)
 	if err != nil {

@@ -37,7 +37,8 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		log.Fatal(err)
 	}
-	store, err := openStore(dbPath)
+	url := os.Getenv("DATABASE_URL")
+	store, err := open(url, dbPath)
 	if err != nil {
 		log.Fatalf("open database: %v", err)
 	}
@@ -70,7 +71,11 @@ func main() {
 		_ = srv.Shutdown(shutdown)
 	}()
 
-	log.Printf("listening on http://%s, database %s", addr, dbPath)
+	database := dbPath
+	if url != "" {
+		database = "PostgreSQL" // адрес не пишем: в нём пароль
+	}
+	log.Printf("listening on http://%s, database %s", addr, database)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Printf("server stopped: %v", err)
 		store.Close()

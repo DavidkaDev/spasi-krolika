@@ -13,21 +13,29 @@
     <div id="hud">
       <div id="score">0</div>
       <p id="best-line" class="stats">Рекорд: <span id="best">0</span></p>
-      <p class="stats carrots">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M14.500 9.500 5 21.500q-1.800 1.600-2.500-.5L8.500 7q3.500-1.500 6 2.500Z" fill="#ff7a1a" />
-          <path d="M11 7Q9.500 3 12 1q2 2 1 5 3-3.500 6-2-1 3-4.500 4 3.500 0 5.500 2.500-4 1.500-7-1Z" fill="#5cc46b" />
-        </svg>
-        <span class="visually-hidden">Морковки:</span> <span id="carrots">0</span>
-      </p>
-      <p id="players" class="stats" hidden></p>
+      <div class="chips">
+        <p class="chip carrots">
+          <svg viewBox="0 0 32 44" aria-hidden="true">
+            <path d="M16 15C9 15 9 6 11 2c4 2 5 6 5 13ZM16 15c7 0 7-9 5-13-4 2-5 6-5 13Z" fill="#4caf50" />
+            <path d="M16 15c-2-6-2-10 0-14 2 4 2 8 0 14Z" fill="#7bd45f" />
+            <path d="M16 43C12 40 5 27 5 19c0-5 5-7 11-7s11 2 11 7c0 8-7 21-11 24Z" fill="#ff7a1a" />
+            <path d="M9 21h6M18 26h6M11 31h5" stroke="#d95a06" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          <span class="visually-hidden">Морковки:</span> <span id="carrots">0</span>
+        </p>
+        <p id="players" class="chip" hidden></p>
+      </div>
     </div>
 
     <div class="tools">
       <button id="pause" type="button" hidden>Пауза</button>
-      <button id="mute" type="button">Звук вкл.</button>
+      <button id="music" class="icon" type="button" aria-label="Музыка">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13" /><circle cx="6.500" cy="18" r="2.500" /><circle cx="17.500" cy="16" r="2.500" /></svg>
+      </button>
+      <button id="mute" class="icon" type="button" aria-label="Звук">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500Z" /><path d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11" /></svg>
+      </button>
     </div>
-
     <img id="logo" src="/logo.svg" alt="" width="890" height="660" />
 
     <main id="panel" class="panel">
@@ -35,7 +43,8 @@
       <p id="text"></p>
       <form id="name-form" novalidate hidden>
         <label for="name">Имя</label>
-        <input id="name" type="text" maxlength="40" autocomplete="nickname" aria-describedby="name-error" />
+        <input id="name" type="text" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" aria-describedby="name-error" />
+        <div id="names" role="group" aria-label="Уже есть такие игроки" hidden></div>
         <button id="name-save" class="primary" type="submit">Дальше</button>
       </form>
       <div id="keypad" hidden>
@@ -130,6 +139,21 @@
       </div>
     </div>
 
+    <!-- Палец для подсказок: ноготь с белым краем и лункой, складки на суставе. -->
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <defs>
+        <g id="finger">
+          <path d="M31 58c0-11 6-17 14-17s14 6 14 17l1 50H30Z" fill="#f7c6a3" stroke="#22303a" stroke-width="2.500" />
+          <path d="M52.500 45c4 3 5.500 7.500 5.500 13l.700 48H53Z" fill="#e6a883" />
+          <path d="M37 60v-8c0-5 3.500-7.500 8-7.500s8 2.500 8 7.500v8c0 4.500-3.500 7-8 7s-8-2.500-8-7Z" fill="#ffd2c9" stroke="#c98370" stroke-width="1.500" />
+          <path d="M37.700 50.500c1-4 3.800-6 7.300-6s6.300 2 7.300 6c-4-2.300-10.600-2.300-14.600 0Z" fill="#fffdf8" />
+          <path d="M39.500 63.500c1.500-4 9.500-4 11 0-1.500 2.300-3.300 3.300-5.500 3.300s-4-1-5.500-3.300Z" fill="#fff0eb" />
+          <path d="M41 53v6.500" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".85" />
+          <path d="M37 79c5 2.500 11 2.500 16 0M38.500 83.500c4 1.800 9 1.800 13 0" fill="none" stroke="#c98a67" stroke-width="1.600" stroke-linecap="round" />
+        </g>
+      </defs>
+    </svg>
+
     <!-- Картинки-подсказки: на телефоне касания, на компьютере клавиши. -->
     <template id="controls">
       <div class="touch">
@@ -137,21 +161,21 @@
           <svg viewBox="0 0 90 90" aria-hidden="true">
             <path class="way" d="M45 36V8M35 18 45 8l10 10" />
             <circle class="ripple" cx="45" cy="54" r="13" />
-            <g class="finger tap"><rect x="37" y="46" width="16" height="50" rx="8" /><path d="M42 54h6" /></g>
+            <g class="finger tap"><use href="#finger" /></g>
           </svg>
           <figcaption>Нажми: вперёд</figcaption>
         </figure>
         <figure>
           <svg viewBox="0 0 90 90" aria-hidden="true">
             <path class="way" d="M36 22H8m10-10L8 22l10 10M54 22h28M72 12l10 10-10 10" />
-            <g class="finger swipe-x"><rect x="37" y="40" width="16" height="56" rx="8" /><path d="M42 48h6" /></g>
+            <g class="finger swipe-x"><use href="#finger" y="-6" /></g>
           </svg>
           <figcaption>Проведи: вбок</figcaption>
         </figure>
         <figure>
           <svg viewBox="0 0 90 90" aria-hidden="true">
             <path class="way" d="M66 14v56M56 60l10 10 10-10" />
-            <g class="finger swipe-y"><rect x="26" y="26" width="16" height="56" rx="8" /><path d="M31 34h6" /></g>
+            <g class="finger swipe-y"><use href="#finger" x="-14" y="-12" /></g>
           </svg>
           <figcaption>Вниз: назад</figcaption>
         </figure>
@@ -164,11 +188,31 @@
     </template>
 
     <dialog id="ad" aria-labelledby="ad-title">
-      <h2 id="ad-title" tabindex="-1" autofocus>Здесь будет реклама</h2>
-      <p>Кролик вернётся через <b id="ad-left">5</b> сек.</p>
-      <button id="ad-close" class="link" type="button">Закрыть и не возрождаться</button>
+      <div class="ad-card">
+        <p class="ad-top"><span>Реклама</span> <span id="ad-wait">Кролик вернётся через <b id="ad-left">5</b></span></p>
+        <div class="billboard">
+          <div class="lamps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="poster">
+            <h2 id="ad-title" tabindex="-1" autofocus>Здесь может быть ваша реклама</h2>
+            <p>Кафе, магазин, канал или поздравление другу. Кролик подождёт, пока её посмотрят.</p>
+          </div>
+          <img src="/icon.svg" alt="" width="96" height="96" />
+        </div>
+        <a
+          id="ad-contact"
+          href="https://wa.me/77074000804?text=%D0%97%D0%B4%D1%80%D0%B0%D0%B2%D1%81%D1%82%D0%B2%D1%83%D0%B9%D1%82%D0%B5%2C%20%D0%94%D0%B0%D0%B2%D0%B8%D0%B4%21%20%D0%A5%D0%BE%D1%87%D1%83%20%D1%80%D0%B0%D0%B7%D0%BC%D0%B5%D1%81%D1%82%D0%B8%D1%82%D1%8C%20%D1%80%D0%B5%D0%BA%D0%BB%D0%B0%D0%BC%D1%83%20%D0%B2%20%D0%B8%D0%B3%D1%80%D0%B5%20%C2%AB%D0%A1%D0%BF%D0%B0%D1%81%D0%B8%20%D0%BA%D1%80%D0%BE%D0%BB%D0%B8%D0%BA%D0%B0%C2%BB."
+          target="_blank"
+          rel="noopener"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.030-.967-.273-.099-.471-.148-.670.150-.197.297-.767.966-.940 1.164-.173.199-.347.223-.644.075-.297-.150-1.255-.463-2.390-1.475-.883-.788-1.480-1.761-1.653-2.059-.173-.297-.018-.458.130-.606.134-.133.298-.347.446-.520.149-.174.198-.298.298-.497.099-.198.050-.371-.025-.520-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.500-.669-.510-.173-.008-.371-.010-.570-.010-.198 0-.520.074-.792.372-.272.297-1.040 1.016-1.040 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.200 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.360.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.570-.347m-5.421 7.403h-.004a9.870 9.870 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.860 9.860 0 0 1-1.510-5.260c.001-5.450 4.436-9.884 9.888-9.884 2.640 0 5.122 1.030 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.450-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.050 0C5.495 0 .160 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.890-5.335 11.893-11.893a11.821 11.821 0 0 0-3.480-8.413z" />
+          </svg>
+          <span><b>Связаться с Давидом</b><small>+7 707 400 08 04</small></span>
+        </a>
+        <button id="ad-back" class="primary" type="button" hidden>Вернуть кролика</button>
+        <button id="ad-close" class="link" type="button">Закрыть и не возрождаться</button>
+      </div>
     </dialog>
-
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

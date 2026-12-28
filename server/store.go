@@ -61,7 +61,7 @@ type Player struct {
 	HasPin  bool     `json:"hasPin"`
 }
 
-type Store struct{ db *sql.DB }
+type Store struct{ db DB }
 
 func openStore(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -76,7 +76,7 @@ func openStore(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	s := &Store{db}
+	s := &Store{DB{db, false}}
 	if err := errors.Join(s.migrateShop(), s.migratePin()); err != nil {
 		db.Close()
 		return nil, err
@@ -124,7 +124,7 @@ func (s *Store) Login(ctx context.Context, name, pin string, guestBest int) (str
 		return "", 0, err
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`UPDATE players SET best = max(best, ?) WHERE id = ?`, guestBest, id); err != nil {
+		`UPDATE players SET best = CASE WHEN best < ?1 THEN ?1 ELSE best END WHERE id = ?2`, guestBest, id); err != nil {
 		return "", 0, err
 	}
 	return s.openSession(ctx, id)
@@ -150,6 +150,26 @@ func (s *Store) HasPin(ctx context.Context, name string) (bool, error) {
 	return has, err
 }
 
+// Names подсказывает имена по первым буквам, сначала лучших игроков.
+func (s *Store) Names(ctx context.Context, prefix string) ([]string, error) {
+	pattern := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(prefix)) + "%"
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT name FROM players WHERE name_key LIKE ? ESCAPE '\' ORDER BY best DESC, id LIMIT 5`, pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
 func (s *Store) openSession(ctx context.Context, id int64) (string, int64, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -172,7 +192,7 @@ func (s *Store) PlayerByToken(ctx context.Context, token string) (int64, error) 
 
 // SaveGame записывает игру и обновляет рекорд. Повтор с тем же id ничего не меняет.
 func (s *Store) SaveGame(ctx context.Context, playerID int64, g Game) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx)
 	if err != nil {
 		return err
 	}
@@ -189,7 +209,7 @@ func (s *Store) SaveGame(ctx context.Context, playerID int64, g Game) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE players SET best = max(best, ?) WHERE id = ?`, g.Score, playerID); err != nil {
+		`UPDATE players SET best = CASE WHEN best < ?1 THEN ?1 ELSE best END WHERE id = ?2`, g.Score, playerID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -214,7 +234,7 @@ func (s *Store) Player(ctx context.Context, id int64) (*Player, error) {
 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, score, carrots, duration_ms, played_at FROM games
-		WHERE player_id = ? ORDER BY played_at DESC, rowid DESC LIMIT 5`, id)
+		WHERE player_id = ? ORDER BY played_at DESC, id DESC LIMIT 5`, id)
 	if err != nil {
 		return nil, err
 	}

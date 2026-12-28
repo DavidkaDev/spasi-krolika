@@ -72,11 +72,14 @@ func (s *Store) Buy(ctx context.Context, playerID int64, id string) error {
 	if !ok {
 		return errNoCostume
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := tx.lockPlayer(ctx, playerID); err != nil {
+		return err
+	}
 
 	var owned, balance int
 	if err := tx.QueryRowContext(ctx,

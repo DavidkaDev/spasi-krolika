@@ -47,6 +47,7 @@ export class Game {
   private readonly others = new Others(this.scene);
   private readonly particles = new Particles(this.scene);
   private readonly focus = new THREE.Vector3();
+  private readonly point = new THREE.Vector3();
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   private score = 0;
@@ -81,6 +82,9 @@ export class Game {
   private pendingOver: Over | null = null;
   private target = { id: 0, name: '', score: 0 };
 
+  /** Верхний край панели на экране, px: кролик должен быть виден над ней. */
+  clearTop = Infinity;
+  private lift = 0;
   private showcase = false;
   /** 0: обычная камера, 1: крупный план кролика в магазине. */
   private closeUp = 0;
@@ -560,7 +564,7 @@ export class Game {
       mix(12 * far, 3.2 * far) + (Math.random() - 0.5) * jolt,
       mix(f.z + 9.5 * far, 5.6 * far),
     );
-    this.camera.lookAt(mix(f.x, 0), mix(0, portrait ? -0.95 : -0.35), mix(f.z - 4.5, 0));
+    this.camera.lookAt(mix(f.x, 0), mix(0, -0.35), mix(f.z - 4.5, 0));
 
     // Свет едет за игроком шагами в клетку, чтобы тени не дрожали.
     const sx = Math.round(f.x / CFG.tile) * CFG.tile;
@@ -568,7 +572,21 @@ export class Game {
     this.sun.target.position.set(sx, 0, sz - 8);
     this.sun.position.set(sx - 16, 30, sz + 6);
 
+    this.liftAbovePanel();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Сдвигает картинку вверх ровно настолько, чтобы панель не закрывала кролика. */
+  private liftAbovePanel() {
+    const { innerWidth: w, innerHeight: h } = window;
+    const at = (this.state === 'watching' && this.others.get(this.target.id)?.position) || this.rabbit.position;
+    this.camera.updateMatrixWorld();
+    this.point.set(at.x, 0, at.z).project(this.camera);
+    const feet = ((1 - this.point.y) / 2) * h + this.lift;
+    const goal = Math.max(0, Math.min(h * 0.45, feet + h * 0.035 - this.clearTop));
+    this.lift += (goal - this.lift) * 0.15;
+    if (this.lift < 0.5) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(w, h, 0, this.lift, w, h);
   }
 
   /** Если видеокарта не держит около 50 кадров/с, понемногу снижаем разрешение. */

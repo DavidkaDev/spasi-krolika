@@ -24,13 +24,35 @@ const (
 
 func logSaveError(err error) { log.Printf("save online game: %v", err) }
 
+// Причины закрытия, которые понимает игра.
+const (
+	closeDropped = 4000
+	closeDenied  = 4001
+	closeFull    = 4002
+)
+
+// wire: способ доставки. Обычно это WebSocket, а где его не пропускает
+// веб-сервер, подходит длинный ответ на обычный запрос (stream.go).
+type wire interface {
+	write(ctx context.Context, data []byte) error
+	close(code int, reason string)
+}
+
 // client: одно соединение. Отправка идёт через очередь, чтобы медленная сеть
 // одного игрока не тормозила общий мир.
 type client struct {
-	ws     *websocket.Conn
+	wire   wire
+	id     int64
 	queue  chan []byte
 	cancel context.CancelFunc
 	once   sync.Once
+
+	allowance float64
+	last      time.Time
+}
+
+func newClient(w wire, cancel context.CancelFunc) *client {
+	return &client{wire: w, queue: make(chan []byte, 128), cancel: cancel, allowance: messageBurst, last: time.Now()}
 }
 
 func (c *client) send(msg any) {
@@ -52,7 +74,7 @@ func (c *client) drop(reason string) {
 		go func() {
 			// Даём уйти последним сообщениям.
 			time.Sleep(200 * time.Millisecond)
-			_ = c.ws.Close(websocket.StatusCode(4000), reason)
+			c.wire.close(closeDropped, reason)
 			c.cancel()
 		}()
 	})
@@ -66,7 +88,7 @@ func (c *client) write(ctx context.Context) {
 			return
 		case data := <-c.queue:
 			limit, cancel := context.WithTimeout(ctx, writeTimeout)
-			err := c.ws.Write(limit, websocket.MessageText, data)
+			err := c.wire.write(limit, data)
 			cancel()
 			if err != nil {
 				return
@@ -75,9 +97,19 @@ func (c *client) write(ctx context.Context) {
 	}
 }
 
+type socket struct{ ws *websocket.Conn }
+
+func (s socket) write(ctx context.Context, data []byte) error {
+	return s.ws.Write(ctx, websocket.MessageText, data)
+}
+
+func (s socket) close(code int, reason string) {
+	_ = s.ws.Close(websocket.StatusCode(code), reason)
+}
+
 // ping находит оборванные соединения: браузер отвечает сам, даже в фоновой вкладке.
-func (c *client) ping(ctx context.Context) {
-	defer c.cancel()
+func (s socket) ping(ctx context.Context, cancel context.CancelFunc) {
+	defer cancel()
 	ticker := time.NewTicker(pingEvery)
 	defer ticker.Stop()
 	for {
@@ -85,9 +117,9 @@ func (c *client) ping(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			limit, cancel := context.WithTimeout(ctx, writeTimeout)
-			err := c.ws.Ping(limit)
-			cancel()
+			limit, stop := context.WithTimeout(ctx, writeTimeout)
+			err := s.ws.Ping(limit)
+			stop()
 			if err != nil {
 				return
 			}
@@ -123,7 +155,8 @@ func (a *API) online(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
-	c := &client{ws: ws, queue: make(chan []byte, 128), cancel: cancel}
+	s := socket{ws}
+	c := newClient(s, cancel)
 
 	var hello inbound
 	limit, stop := context.WithTimeout(ctx, helloTimeout)
@@ -132,10 +165,31 @@ func (a *API) online(w http.ResponseWriter, r *http.Request) {
 	if err != nil || hello.K != "hello" {
 		return
 	}
-	id, err := a.store.PlayerByToken(ctx, hello.Token)
-	if errors.Is(err, errNoPlayer) {
-		_ = ws.Close(4001, "denied")
+	go c.write(ctx)
+	go s.ping(ctx, cancel)
+	if !a.enter(ctx, c, hello.Token) {
 		return
+	}
+	defer a.world.leave(c.id, c)
+
+	for {
+		var in inbound
+		if err := wsjson.Read(ctx, ws, &in); err != nil {
+			return
+		}
+		if !a.receive(c, in) {
+			_ = ws.Close(websocket.StatusPolicyViolation, "too many messages")
+			return
+		}
+	}
+}
+
+// enter проверяет ключ и пускает игрока в мир. При отказе сам закрывает соединение.
+func (a *API) enter(ctx context.Context, c *client, token string) bool {
+	id, err := a.store.PlayerByToken(ctx, token)
+	if errors.Is(err, errNoPlayer) {
+		c.wire.close(closeDenied, "denied")
+		return false
 	}
 	var player *Player
 	if err == nil {
@@ -143,48 +197,42 @@ func (a *API) online(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		log.Printf("online: %v", err)
-		_ = ws.Close(websocket.StatusInternalError, "")
-		return
+		c.wire.close(int(websocket.StatusInternalError), "")
+		return false
 	}
-
-	go c.write(ctx)
-	go c.ping(ctx)
+	c.id = id
 	if !a.world.join(id, player.Name, player.Costume, player.Color, c) {
-		_ = ws.Close(4002, "full")
-		return
+		c.wire.close(closeFull, "full")
+		return false
 	}
-	defer a.world.leave(id, c)
+	return true
+}
 
-	allowance, last := messageBurst, time.Now()
-	for {
-		var in inbound
-		if err := wsjson.Read(ctx, ws, &in); err != nil {
-			return
-		}
-		now := time.Now()
-		allowance = min(messageBurst, allowance+now.Sub(last).Seconds()*messageRate) - 1
-		last = now
-		if allowance < 0 {
-			_ = ws.Close(websocket.StatusPolicyViolation, "too many messages")
-			return
-		}
-		a.world.with(id, c, func(run *runner) {
-			switch in.K {
-			case "ping":
-				c.send(pongMsg{"pong", in.C, a.world.clock()})
-			case "hop":
-				a.world.hop(run, hop{in.N, in.Dir, in.T})
-			case "ad":
-				a.world.watchAd(run)
-			case "revive":
-				a.world.revive(run)
-			case "quit":
-				a.world.finish(run, "")
-			case "watch":
-				a.world.watch(run, in.Step)
-			case "spawn":
-				a.world.again(run)
-			}
-		})
+// receive выполняет сообщение игрока. false: их слишком много.
+func (a *API) receive(c *client, in inbound) bool {
+	now := time.Now()
+	c.allowance = min(messageBurst, c.allowance+now.Sub(c.last).Seconds()*messageRate) - 1
+	c.last = now
+	if c.allowance < 0 {
+		return false
 	}
+	a.world.with(c.id, c, func(run *runner) {
+		switch in.K {
+		case "ping":
+			c.send(pongMsg{"pong", in.C, a.world.clock()})
+		case "hop":
+			a.world.hop(run, hop{in.N, in.Dir, in.T})
+		case "ad":
+			a.world.watchAd(run)
+		case "revive":
+			a.world.revive(run)
+		case "quit":
+			a.world.finish(run, "")
+		case "watch":
+			a.world.watch(run, in.Step)
+		case "spawn":
+			a.world.again(run)
+		}
+	})
+	return true
 }

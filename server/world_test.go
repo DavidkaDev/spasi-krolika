@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -393,11 +395,7 @@ func TestManyPlayers(t *testing.T) {
 }
 
 func TestOnlineSocket(t *testing.T) {
-	store, err := openStore(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTest(t, filepath.Join(t.TempDir(), "t.db"))
 	world := newWorld(1, func(id int64, g Game) error { return store.SaveGame(context.Background(), id, g) })
 	stop := make(chan struct{})
 	defer close(stop)
@@ -465,5 +463,90 @@ func TestOnlineSocket(t *testing.T) {
 		&websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://evil.example"}}})
 	if err == nil {
 		t.Fatal("foreign origin accepted")
+	}
+}
+
+// Тот же забег без WebSocket: длинный ответ и отдельные запросы, пришедшие не по порядку.
+func TestOnlineStream(t *testing.T) {
+	store := openTest(t, filepath.Join(t.TempDir(), "t.db"))
+	world := newWorld(1, func(id int64, g Game) error { return store.SaveGame(context.Background(), id, g) })
+	stop := make(chan struct{})
+	defer close(stop)
+	go world.run(stop)
+	srv := httptest.NewUnstartedServer(newHandler(store, world, t.TempDir()))
+	// Длинный ответ должен пережить обычные пределы сервера.
+	srv.Config.ReadTimeout = 500 * time.Millisecond
+	srv.Config.WriteTimeout = 500 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+
+	post := func(path string, body any) *http.Response {
+		data, _ := json.Marshal(body)
+		res, err := http.Post(srv.URL+path, "application/json", bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	wait := func(d *json.Decoder, k string) map[string]any {
+		for {
+			var m map[string]any
+			if err := d.Decode(&m); err != nil {
+				t.Fatalf("waiting for %s: %v", k, err)
+			}
+			if m["k"] == k {
+				return m
+			}
+		}
+	}
+
+	bad := post("/api/live", map[string]any{"token": "wrong"})
+	defer bad.Body.Close()
+	if m := wait(json.NewDecoder(bad.Body), "close"); m["code"] != 4001.0 {
+		t.Fatalf("wrong token: %v", m)
+	}
+	if res := post("/api/live/wrong", map[string]any{"n": 1}); res.StatusCode != 410 {
+		t.Fatalf("unknown line: %d", res.StatusCode)
+	}
+
+	token, id, err := store.Login(context.Background(), "Аня", testPin, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := post("/api/live", map[string]any{"token": token})
+	defer res.Body.Close()
+	in := json.NewDecoder(res.Body)
+	line := wait(in, "line")["id"].(string)
+	spawn := wait(in, "spawn")
+	say := func(n int, msg map[string]any) {
+		r := post("/api/live/"+line, map[string]any{"n": n, "msg": msg})
+		r.Body.Close()
+		if r.StatusCode != 204 {
+			t.Fatalf("message %d: status %d", n, r.StatusCode)
+		}
+	}
+	now := spawn["now"].(float64)
+	say(2, map[string]any{"k": "hop", "n": 2, "dir": "up", "t": now + 0.2})
+	say(1, map[string]any{"k": "hop", "n": 1, "dir": "up", "t": now})
+	for {
+		if you, ok := wait(in, "tick")["you"].(map[string]any); ok && you["ack"] == 2.0 && you["row"] == 2.0 {
+			break
+		}
+	}
+	time.Sleep(1200 * time.Millisecond)
+	say(3, map[string]any{"k": "quit"})
+	if m := wait(in, "over"); m["score"] != 2.0 {
+		t.Fatalf("over %+v", m)
+	}
+	wait(in, "saved")
+	if p, err := store.Player(context.Background(), id); err != nil || p.Best != 2 || p.Games != 1 {
+		t.Fatalf("player %+v %v", p, err)
+	}
+
+	// Новое соединение того же игрока закрывает прежнее.
+	other := post("/api/live", map[string]any{"token": token})
+	defer other.Body.Close()
+	if m := wait(in, "close"); m["code"] != 4000.0 || m["reason"] != "replaced" {
+		t.Fatalf("close %+v", m)
 	}
 }

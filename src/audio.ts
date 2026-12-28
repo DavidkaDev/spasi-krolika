@@ -1,8 +1,14 @@
 /** Все звуки синтезируются в браузере, аудиофайлы не нужны. */
+import { Music } from './music';
+
 const KEY = 'rabbit-run.muted';
+const MUSIC_KEY = 'rabbit-run.music';
 
 export class Sound {
   muted = localStorage.getItem(KEY) === '1';
+  musicOn = localStorage.getItem(MUSIC_KEY) !== '0';
+  private quiet = false;
+  private music: Music | null = null;
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
 
@@ -13,6 +19,8 @@ export class Sound {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.5;
       this.master.connect(this.ctx.destination);
+      this.music = new Music(this.ctx, this.master);
+      this.playMusic();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -21,7 +29,27 @@ export class Sound {
     this.muted = !this.muted;
     localStorage.setItem(KEY, this.muted ? '1' : '0');
     if (this.master) this.master.gain.value = this.muted ? 0 : 0.5;
+    this.playMusic();
     return this.muted;
+  }
+
+  toggleMusic() {
+    this.musicOn = !this.musicOn;
+    localStorage.setItem(MUSIC_KEY, this.musicOn ? '1' : '0');
+    this.playMusic();
+    return this.musicOn;
+  }
+
+  /** Во время игры музыка звучит в полный голос, на паузе и после проигрыша приглушённо. */
+  setQuiet(quiet: boolean) {
+    if (quiet === this.quiet) return;
+    this.quiet = quiet;
+    this.playMusic();
+  }
+
+  /** В свёрнутой вкладке музыка молчит. */
+  playMusic() {
+    this.music?.set(this.musicOn && !this.muted && !document.hidden, this.quiet);
   }
 
   hop() {

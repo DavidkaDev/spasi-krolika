@@ -77,11 +77,14 @@ func lockFor(fails int) time.Duration {
 // пачка одновременных запросов не даёт лишних попыток.
 func (s *Store) verifyPin(ctx context.Context, id int64, pin string) error {
 	now := time.Now()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := tx.lockPlayer(ctx, id); err != nil {
+		return err
+	}
 
 	var salt, hash string
 	var fails int
@@ -134,7 +137,7 @@ func (s *Store) SetPin(ctx context.Context, id int64, token, pin string) error {
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx)
 	if err != nil {
 		return err
 	}

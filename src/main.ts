@@ -15,6 +15,7 @@ const account = new Account();
 const shop = new Shop(account, game);
 
 const muteButton = $<HTMLButtonElement>('mute');
+const musicButton = $<HTMLButtonElement>('music');
 const pauseButton = $<HTMLButtonElement>('pause');
 const action = $<HTMLButtonElement>('action');
 const nameForm = $<HTMLFormElement>('name-form');
@@ -34,7 +35,7 @@ let sending = false;
 let entering: { name: string; exists: boolean } | null = null;
 let code = '';
 /** На широком экране таблица рекордов стоит сбоку, на узком открывается кнопкой. */
-const wide = matchMedia('(min-width: 1000px)');
+const wide = matchMedia('(min-width: 1140px)');
 let view: 'main' | 'shop' | 'board' = 'main';
 let shown: Snapshot = game.snapshot();
 
@@ -69,7 +70,7 @@ function draw() {
   $('best').textContent = String(best);
   $('carrots').textContent = String(resting || watching ? account.carrots : carrots);
   $('players').hidden = !online;
-  $('players').textContent = `В мире: ${players}`;
+  $('players').textContent = `Онлайн: ${players}`;
 
   $('logo').hidden = state !== 'menu' || view !== 'main';
   pauseButton.hidden = state !== 'playing';
@@ -109,8 +110,6 @@ function draw() {
   help.hidden = formOpen || state !== 'menu';
   // В меню название показывает логотип, заголовок остаётся для экранных дикторов.
   $('title').classList.toggle('visually-hidden', state === 'menu' && !form);
-  // На телефоне экран с цифрами высокий: логотип под ним не нужен.
-  if (formOpen && typing && !wide.matches) $('logo').hidden = true;
   // В меню правила показывают картинки.
   $('text').hidden = state === 'menu' && !form;
 
@@ -153,7 +152,27 @@ function draw() {
   drawAccount(!resting || formOpen);
   drawBoard(account);
   if (view === 'shop') shop.draw();
+  game.sound.setQuiet(state === 'paused' || state === 'crashed' || offering || state === 'ad' || state === 'over');
+  fit();
 }
+
+/** Логотип и кролик занимают место, которое осталось над панелью. */
+function fit() {
+  const panel = ['panel', 'shop', 'board', 'watch-bar']
+    .filter((id) => !(id === 'board' && wide.matches))
+    .map((id) => $(id).getBoundingClientRect())
+    .find((box) => box.height > 0);
+  game.clearTop = panel?.top ?? Infinity;
+  const logo = $('logo');
+  const top = parseFloat(getComputedStyle(logo).top) || 72;
+  // Под логотипом оставляем место кролику.
+  const room = (panel?.top ?? innerHeight) - top - 110;
+  logo.style.maxHeight = `${Math.max(0, room)}px`;
+  logo.style.visibility = room < 90 ? 'hidden' : '';
+}
+const panels = new ResizeObserver(fit);
+for (const id of ['panel', 'shop', 'board', 'watch-bar']) panels.observe($(id));
+window.addEventListener('resize', fit);
 
 function drawAccount(hidden: boolean) {
   const { name, player, status } = account;
@@ -239,15 +258,48 @@ function openForm(next: typeof form, name = '') {
 }
 
 function closeForm() {
+  suggest([]);
   form = entering = null;
   code = nameInput.value = nameError.textContent = '';
   nameInput.blur();
   draw();
 }
 
+/** Подсказки: имена уже созданных игроков. Нажатие сразу ведёт к вводу PIN. */
+function suggest(names: string[]) {
+  $('names').hidden = !names.length;
+  $('names').replaceChildren(
+    ...names.map((name) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = name;
+      button.addEventListener('click', () => {
+        nameInput.value = name;
+        nameForm.requestSubmit();
+      });
+      return button;
+    }),
+  );
+}
+
+let asked = 0;
+let typingTimer = 0;
+nameInput.addEventListener('input', () => {
+  const id = ++asked;
+  clearTimeout(typingTimer);
+  typingTimer = window.setTimeout(async () => {
+    const text = nameInput.value.trimStart();
+    const names = text ? await account.suggest(text) : [];
+    // Пока шёл ответ, игрок мог напечатать дальше или уйти из формы.
+    if (id === asked && !nameForm.hidden && !sending) suggest(names);
+  }, 200);
+});
+
 nameForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (sending) return;
+  asked++;
   const name = Account.cleanName(nameInput.value);
   let error = Account.nameError(name);
   if (!error) {
@@ -264,6 +316,7 @@ nameForm.addEventListener('submit', async (e) => {
   nameError.textContent = error ?? '';
   code = '';
   if (!error) nameInput.blur();
+  suggest([]);
   draw();
   if (error) nameInput.focus();
 });
@@ -390,14 +443,22 @@ function mute() {
   showMute(game.sound.toggle());
 }
 function showMute(muted: boolean) {
-  muteButton.textContent = muted ? 'Звук выкл.' : 'Звук вкл.';
   muteButton.setAttribute('aria-pressed', String(!muted));
+  muteButton.title = muted ? 'Включить звук' : 'Выключить звук';
+}
+function showMusic(on: boolean) {
+  musicButton.setAttribute('aria-pressed', String(on));
+  musicButton.title = on ? 'Выключить музыку' : 'Включить музыку';
 }
 
 action.addEventListener('click', confirm);
 muteButton.addEventListener('click', () => {
   mute();
   muteButton.blur();
+});
+musicButton.addEventListener('click', () => {
+  showMusic(game.sound.toggleMusic());
+  musicButton.blur();
 });
 pauseButton.addEventListener('click', () => {
   if (shown.online) game.quit();
@@ -420,7 +481,11 @@ bindInput(canvas, $('pad'), {
 });
 
 window.addEventListener('blur', () => game.pause());
+// Браузер разрешает звук только после первого действия игрока.
+for (const type of ['pointerup', 'keydown', 'click'])
+  window.addEventListener(type, () => game.sound.unlock());
 document.addEventListener('visibilitychange', () => {
+  game.sound.playMusic();
   if (document.hidden) game.pause();
 });
 window.addEventListener('online', () => void account.sync());
@@ -432,6 +497,7 @@ $('hint').append(pictures.cloneNode(true));
 help.open = hopsToLearn > 0;
 
 showMute(game.sound.muted);
+showMusic(game.sound.musicOn);
 show('main');
 if (account.name) void account.sync();
 else void account.loadBoard();
