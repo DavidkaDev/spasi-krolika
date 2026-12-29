@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
-import { CFG } from './config';
+import { CFG, levelOf } from './config';
+import { skyOf } from './models';
 import { Online, type Failure, type Over, type Spawn, type Tick, type View } from './online';
 import { Others } from './others';
 import { Particles } from './particles';
 import { Rabbit, STEP, type Direction } from './rabbit';
+import { Snow } from './snow';
 import { World } from './world';
 
 export type State = 'menu' | 'joining' | 'playing' | 'crashed' | 'offer' | 'ad' | 'over' | 'watching';
@@ -27,7 +29,6 @@ export interface Snapshot {
 }
 
 const BEST_KEY = 'rabbit-run.best';
-const SKY = 0xbfe6f5;
 
 export class Game {
   state: State = 'menu';
@@ -35,7 +36,10 @@ export class Game {
   onChange: (s: Snapshot) => void = () => {};
   /** Сервер записал забег в аккаунт. */
   onSaved: () => void = () => {};
+  /** Кролик прошёл большую дорогу и попал на новый уровень. */
+  onLevel: (level: number) => void = () => {};
 
+  private readonly sky = new THREE.Color(skyOf(1).sky);
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(45, 1, 0.5, 120);
   private readonly renderer: THREE.WebGLRenderer;
@@ -44,13 +48,15 @@ export class Game {
   private readonly rabbit = new Rabbit(this.scene);
   private readonly others = new Others(this.scene);
   private readonly particles = new Particles(this.scene);
+  private readonly snow = new Snow(this.scene);
   /** Земля под рядами: за краем дороги видна трава, а не пустота. */
   private readonly base = new THREE.Mesh(
     new THREE.PlaneGeometry(400, 400),
-    new THREE.MeshLambertMaterial({ color: 0x6aa945 }),
+    new THREE.MeshLambertMaterial({ color: skyOf(1).edge }),
   );
   private readonly focus = new THREE.Vector3();
   private readonly point = new THREE.Vector3();
+  private readonly tint = new THREE.Color();
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   private score = 0;
@@ -100,8 +106,8 @@ export class Game {
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
 
-    this.scene.background = new THREE.Color(SKY);
-    this.scene.fog = new THREE.Fog(SKY, 32, 62);
+    this.scene.background = this.sky;
+    this.scene.fog = new THREE.Fog(this.sky, 32, 62);
     this.scene.add(new THREE.HemisphereLight(0xdff3ff, 0x7d9a5a, 1.7));
 
     const s = this.sun.shadow;
@@ -336,6 +342,7 @@ export class Game {
     const landed = this.rabbit.update(dt);
     this.particles.update(dt);
     this.shake = Math.max(0, this.shake - dt * 2.2);
+    this.paintSky(dt);
 
     if (this.state !== 'watching') this.world.follow(this.rabbit.row);
     if (this.state === 'playing') this.play(dt, landed);
@@ -373,6 +380,17 @@ export class Game {
     }
   }
 
+  /** Небо и земля вдали плавно меняются вслед за уровнем. */
+  private paintSky(dt: number) {
+    const { sky, edge, snow } = skyOf(levelOf(-this.focus.z / CFG.tile));
+    const k = 1 - Math.exp(-dt * 2.5);
+    this.sky.lerp(this.tint.set(sky), k);
+    (this.scene.fog as THREE.Fog).color.copy(this.sky);
+    this.base.material.color.lerp(this.tint.set(edge), k);
+    // Кому мешает движение на экране, тем снегопад не показываем: зима видна по земле.
+    this.snow.update(dt, snow && !this.calm.matches, this.focus);
+  }
+
   /** В меню камера отъезжает назад, чтобы кролик был виден над панелью. */
   private get menuShift() {
     return this.state === 'menu' ? 4 : this.state === 'watching' ? 2 : 0;
@@ -397,7 +415,14 @@ export class Game {
         this.emit();
       }
       if (rabbit.row > this.score) {
+        const level = levelOf(rabbit.row);
+        const before = levelOf(this.score);
         this.score = rabbit.row;
+        if (level > before) {
+          this.sound.record();
+          this.particles.burst(rabbit.position, 0xffd45c, 30, 7);
+          this.onLevel(level);
+        }
         this.emit();
       }
       if (this.queued) {

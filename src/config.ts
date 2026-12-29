@@ -7,11 +7,13 @@ import shared from '../server/balance.json';
  * - hopTime: длительность прыжка, с; rabbitHalfX/Z: половины «тела» для столкновений
  * - rowsBehind: рядов позади кролика
  * - hardestRow: ряд, на котором сложность достигает максимума
+ * - levelRows: рядов в одном уровне; первый заканчивается большой дорогой, highwayLanes полос
+ * - laterLanes: сколько полос бывает у дорог со второго уровня; самой широкой уровень заканчивается
  * - speedMin/Max: скорость машин; speedBonus: прибавка на максимальной сложности
- * - lanesEasy/Hard: полос подряд в начале и на максимальной сложности
+ * - lanesEasy/Hard: полос подряд на первом уровне: в начале и на максимальной сложности
  * - просвет между машинами = gapBase + скорость * gapPerSpeed + случайная добавка до gapExtra
  * - laneHalf: машины ездят по кругу от -laneHalf до +laneHalf
- * - reviveSeconds: время на выбор; maxRevives: возрождений за одну игру
+ * - reviveSeconds: время на выбор; maxRevives: возрождений на первом уровне, дальше без ограничений
  */
 export const CFG = {
   ...shared,
@@ -19,3 +21,6 @@ export const CFG = {
   /** Сколько рядов рисовать впереди. */
   rowsAhead: 24,
 };
+
+/** Уровень, которому принадлежит ряд: первый начинается у старта. */
+export const levelOf = (row: number) => Math.floor(Math.max(0, row) / CFG.levelRows) + 1;

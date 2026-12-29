@@ -111,8 +111,27 @@ button:focus-visible {
   stroke-linejoin: round;
 }
 
-/* На узком экране рядом стоит счёт: оставляем только иконку. */
+/* На узком экране рядом стоит счёт: оставляем только иконки и сжимаем кнопки. */
 @media (max-width: 480px) {
+  .tools {
+    right: max(12px, env(safe-area-inset-right));
+    gap: 6px;
+  }
+
+  .tools button,
+  .tools .icon {
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .tools .icon {
+    width: 44px;
+  }
+
+  #quit {
+    padding: 0 11px;
+  }
+
   #quit span {
     display: none;
   }
@@ -127,6 +146,73 @@ button:focus-visible {
 
 .icon[aria-pressed='false'] svg {
   opacity: 0.45;
+}
+
+/* Включённый микрофон должен бросаться в глаза. */
+#mic[aria-pressed='true'] {
+  color: #fff;
+  background: var(--scarf);
+}
+
+#mic.busy {
+  opacity: 0.6;
+}
+
+#mic-note {
+  width: fit-content;
+  max-width: calc(100vw - 40px);
+  margin-top: 8px;
+  padding: 8px 14px;
+  line-height: 1.3;
+}
+
+#voices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#voices .chip {
+  gap: 8px;
+  min-height: 36px;
+  color: #fff;
+  pointer-events: auto;
+}
+
+#voices .chip span {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#voices .chip[aria-pressed='false'] {
+  opacity: 0.6;
+}
+
+/* Телефон набок: слева от окна остаётся узкая колонка. */
+@media (max-height: 520px) {
+  #best-line {
+    max-width: 150px;
+  }
+
+  #voices .chip {
+    padding: 0 10px;
+  }
+
+  #voices .chip span {
+    max-width: 96px;
+  }
+}
+
+/* Без счёта чипы стоят рядом с кнопками, и в ряд им тесно. */
+@media (max-width: 480px) {
+  #best-line[hidden] ~ .chips {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 /* Логотип стоит в самом меню: на поле он закрывал дорогу и кролика. */
@@ -154,6 +240,43 @@ button:focus-visible {
 
 @media (prefers-reduced-motion: no-preference) {
   #thanks {
+    animation: pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  }
+}
+
+#level-up {
+  position: fixed;
+  top: 27%;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100vw - 40px);
+  padding: 12px 24px;
+  border: 4px solid var(--ink);
+  border-radius: 20px;
+  text-align: center;
+  font-weight: 600;
+  background: #ffd45c;
+  box-shadow: 0 6px 0 var(--ink);
+  pointer-events: none;
+}
+
+@media (min-height: 521px) {
+  #level-up {
+    top: max(27%, 205px);
+  }
+}
+
+#level-up b {
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #level-up {
     animation: pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
   }
 }

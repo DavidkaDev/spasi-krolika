@@ -27,7 +27,7 @@
 
     <div id="hud">
       <div id="score">0</div>
-      <p id="best-line" class="stats">Рекорд: <span id="best">0</span></p>
+      <p id="best-line" class="stats">Уровень <span id="level">1</span>, рекорд: <span id="best">0</span></p>
       <div class="chips">
         <p class="chip carrots">
           <svg viewBox="0 0 32 44" aria-hidden="true">
@@ -40,10 +40,15 @@
         </p>
         <p id="players" class="chip" hidden></p>
       </div>
+      <p id="mic-note" class="chip" role="status" hidden></p>
+      <div id="voices" role="group" aria-label="Сейчас говорят"></div>
     </div>
 
     <div class="tools">
       <button id="quit" type="button" data-icon="flag" aria-label="Закончить забег" hidden>Закончить</button>
+      <button id="mic" class="icon" type="button" aria-label="Микрофон" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M8.500 21h7" /></svg>
+      </button>
       <button id="music" class="icon" type="button" aria-label="Музыка">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13" /><circle cx="6.500" cy="18" r="2.500" /><circle cx="17.500" cy="16" r="2.500" /></svg>
       </button>
@@ -146,6 +151,8 @@
         <button id="watch-menu" class="secondary" type="button" data-icon="home">В меню</button>
       </div>
     </section>
+
+    <div id="level-up" role="status" hidden><b></b><span></span></div>
 
     <div id="hint" class="controls" hidden></div>
 

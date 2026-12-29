@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"math/rand/v2"
+	"slices"
 )
 
 // Правила дороги общие для сервера и игры: игра импортирует этот же файл.
@@ -22,6 +23,8 @@ var cfg = func() (c struct {
 	GapExtraEasy, GapExtraHard, LaneHalf       float64
 	CarrotChance, ReviveSeconds                float64
 	MaxRevives                                 int
+	LevelRows, HighwayLanes                    int
+	LaterLanes                                 []int
 	Vehicles                                   map[string]size
 }) {
 	if err := json.Unmarshal(balanceJSON, &c); err != nil {
@@ -83,6 +86,18 @@ func difficulty(index int) float64 {
 	return min(1, max(0, float64(index)/float64(cfg.HardestRow)))
 }
 
+// levelOf: уровень, которому принадлежит ряд. Первый начинается у старта.
+func levelOf(row int) int { return max(0, row)/cfg.LevelRows + 1 }
+
+// highway: ряды [start, end) дороги, которой заканчивается уровень. На первом она самая большая.
+func highway(level int) (start, end int) {
+	end = level*cfg.LevelRows - 1
+	if level == 1 {
+		return end - cfg.HighwayLanes, end
+	}
+	return end - slices.Max(cfg.LaterLanes), end
+}
+
 func (r *Road) ensure(last int) {
 	for ; r.next <= last; r.next++ {
 		r.rows[r.next] = r.build(r.next)
@@ -92,9 +107,21 @@ func (r *Road) ensure(last int) {
 func (r *Road) build(index int) *Row {
 	row := &Row{Index: index, Vehicles: []Vehicle{}, Trees: []Tree{}, blocked: map[int]bool{}}
 	if index > 2 {
-		if r.roadLeft == 0 && r.grassLeft == 0 {
-			lanes := int(math.Round(lerp(cfg.LanesEasy, cfg.LanesHard, difficulty(index))))
-			r.roadLeft, r.grassLeft = r.intBetween(1, lanes), r.intBetween(1, 2)
+		// Конец уровня: трава, широкая дорога, трава, а следующий ряд уже новый уровень.
+		level := levelOf(index)
+		start, end := highway(level)
+		if index == start-1 || index == end || index%cfg.LevelRows == 0 {
+			r.roadLeft, r.grassLeft = 0, 1
+		} else if index >= start {
+			r.roadLeft = end - index
+		} else if r.roadLeft == 0 && r.grassLeft == 0 {
+			var lanes int
+			if level > 1 {
+				lanes = cfg.LaterLanes[r.rnd.IntN(len(cfg.LaterLanes))]
+			} else {
+				lanes = r.intBetween(1, int(math.Round(lerp(cfg.LanesEasy, cfg.LanesHard, difficulty(index)))))
+			}
+			r.roadLeft, r.grassLeft = min(start-1-index, lanes), r.intBetween(1, 2)
 		}
 		if r.roadLeft > 0 {
 			row.Road = true
@@ -136,7 +163,7 @@ func (r *Road) fillGrass(row *Row) {
 		chance := 0.2
 		if outside {
 			chance = 0.5
-		} else if (col >= lo && col <= hi) || (index >= 0 && index <= 2) {
+		} else if (col >= lo && col <= hi) || (index >= 0 && index <= 2) || index%cfg.LevelRows == 0 {
 			chance = 0
 		}
 		if index < 0 {

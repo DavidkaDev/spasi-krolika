@@ -1,4 +1,4 @@
-import { CFG } from './config';
+import { CFG, levelOf } from './config';
 import { VEHICLES, type VehicleKind } from './models';
 
 /**
@@ -42,8 +42,21 @@ export class RoadBuilder {
     const index = this.next++;
     let road = false;
     if (index > 2) {
-      if (this.roadLeft === 0 && this.grassLeft === 0) {
-        this.roadLeft = randInt(1, Math.round(lerp(CFG.lanesEasy, CFG.lanesHard, difficulty(index))));
+      // Конец уровня: трава, широкая дорога, трава, а следующий ряд уже новый уровень.
+      const level = levelOf(index);
+      const end = level * CFG.levelRows - 1;
+      const start = end - (level === 1 ? CFG.highwayLanes : Math.max(...CFG.laterLanes));
+      if (index === start - 1 || index === end || index % CFG.levelRows === 0) {
+        this.roadLeft = 0;
+        this.grassLeft = 1;
+      } else if (index >= start) this.roadLeft = end - index;
+      else if (this.roadLeft === 0 && this.grassLeft === 0) {
+        this.roadLeft = Math.min(
+          start - 1 - index,
+          level > 1
+            ? pick(CFG.laterLanes)
+            : randInt(1, Math.round(lerp(CFG.lanesEasy, CFG.lanesHard, difficulty(index)))),
+        );
         this.grassLeft = randInt(1, 2);
       }
       if (this.roadLeft > 0) {
@@ -75,7 +88,7 @@ export class RoadBuilder {
     for (let col = -15; col <= 15; col++) {
       const outside = Math.abs(col) > CFG.maxCol;
       let chance = outside ? 0.5 : 0.2;
-      if (!outside && ((col >= lo && col <= hi) || (index >= 0 && index <= 2))) chance = 0;
+      if (!outside && ((col >= lo && col <= hi) || (index >= 0 && index <= 2) || index % CFG.levelRows === 0)) chance = 0;
       if (index < 0) chance = outside || index < -3 ? 0.75 : 0;
       if (Math.random() >= chance) continue;
       row.trees.push({ col, variant: pick([0, 1, 1, 2]), turn: rand(0, Math.PI * 2), scale: rand(0.85, 1.1) });

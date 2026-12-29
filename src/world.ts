@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CFG } from './config';
-import { VEHICLES, createCarrot, createGround, createTree, createVehicle } from './models';
+import { CFG, levelOf } from './config';
+import { VEHICLES, createCarrot, createFinish, createGround, createTree, createVehicle } from './models';
 import { RoadBuilder, vehicleX, type RowSpec } from './road';
 
 export interface Vehicle {
@@ -134,11 +134,13 @@ export class World {
     const { index, road, velocity } = spec;
     const group = new THREE.Group();
     group.position.z = rowZ(index);
-    group.add(createGround(road ? 'road' : index % 2 === 0 ? 'grassA' : 'grassB', spec.dashes));
+    const level = levelOf(index);
+    group.add(createGround(road ? 'road' : index % 2 === 0 ? 'grassA' : 'grassB', spec.dashes, level));
+    if (index > 0 && index % CFG.levelRows === 0) group.add(createFinish());
     const row: Row = { index, road, group, velocity, blocked: new Set(), carrot: null, vehicles: [] };
 
     for (const { col, variant, turn, scale } of spec.trees) {
-      const tree = createTree(variant);
+      const tree = createTree(variant, level);
       tree.position.x = col * CFG.tile;
       tree.rotation.y = turn;
       tree.scale.setScalar(scale);

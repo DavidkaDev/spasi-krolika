@@ -25,6 +25,11 @@ export class Sound {
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
+  /** Куда выводить голоса игроков: их громкость зависит от кнопки звука. */
+  output() {
+    return this.ctx && this.master ? { ctx: this.ctx, node: this.master } : null;
+  }
+
   toggle() {
     this.muted = !this.muted;
     localStorage.setItem(KEY, this.muted ? '1' : '0');

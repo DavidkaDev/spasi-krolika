@@ -162,7 +162,14 @@ func (a *API) online(w http.ResponseWriter, r *http.Request) {
 	limit, stop := context.WithTimeout(ctx, helloTimeout)
 	err = wsjson.Read(limit, ws, &hello)
 	stop()
-	if err != nil || hello.K != "hello" {
+	if err != nil {
+		return
+	}
+	if hello.K == "voice" {
+		a.voice(ctx, cancel, ws, hello.Token)
+		return
+	}
+	if hello.K != "hello" {
 		return
 	}
 	go c.write(ctx)

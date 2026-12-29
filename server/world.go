@@ -307,8 +307,13 @@ func (w *World) watchAd(r *runner) {
 	}
 }
 
+// canRevive: на первом уровне возрождений мало, дошедшим дальше их не считают.
+func (r *runner) canRevive() bool {
+	return r.revives < cfg.MaxRevives || levelOf(r.score) > 1
+}
+
 func (w *World) revive(r *runner) {
-	if r.state != dead || r.revives >= cfg.MaxRevives {
+	if r.state != dead || !r.canRevive() {
 		return
 	}
 	r.revives++
@@ -527,7 +532,7 @@ func (w *World) crash(r *runner, velocity float64) {
 	r.deadline = w.now + cfg.ReviveSeconds + offerGrace
 	r.queue = nil
 	r.changed = true
-	offer := r.revives < cfg.MaxRevives && r.conn != nil
+	offer := r.canRevive() && r.conn != nil
 	if r.conn != nil {
 		r.conn.send(deadMsg{"dead", velocity, offer})
 	}

@@ -3,11 +3,12 @@ import './style.css';
 import { Account } from './account';
 import { showRewardedAd } from './ads';
 import { drawBoard, goal } from './board';
-import { CFG } from './config';
+import { CFG, levelOf } from './config';
 import { Game, type Snapshot } from './game';
 import { bindInput } from './input';
 import { Shop } from './shop';
 import { $, drawIcons, plural, rows, setButton, word } from './ui';
+import { Voice } from './voice';
 
 drawIcons();
 
@@ -15,8 +16,10 @@ const canvas = $<HTMLCanvasElement>('scene');
 const game = new Game(canvas);
 const account = new Account();
 const shop = new Shop(account, game);
+const voice = new Voice(game.sound);
 
 const muteButton = $<HTMLButtonElement>('mute');
+const micButton = $<HTMLButtonElement>('mic');
 const musicButton = $<HTMLButtonElement>('music');
 const quitButton = $<HTMLButtonElement>('quit');
 const action = $<HTMLButtonElement>('action');
@@ -67,8 +70,10 @@ function draw() {
   $('score').hidden = $('best-line').hidden = resting || watching || (joining && !online);
   $('score').textContent = String(score);
   $('best').textContent = String(best);
+  $('level').textContent = String(levelOf(score));
+  if (state !== 'playing') $('level-up').hidden = true;
   $('carrots').textContent = String(resting || watching ? account.carrots : carrots);
-  $('players').hidden = !online;
+  $('players').hidden = !online || state === 'over';
   $('players').textContent = `Онлайн: ${players}`;
 
   $('logo').hidden = state !== 'menu' || formOpen;
@@ -131,10 +136,12 @@ function draw() {
     setButton(action, 'play', 'Играть');
   } else if (joining) {
     $('title').textContent = 'Выходим на дорогу';
-    $('text').textContent = online && score ? 'Связь пропала. Возвращаемся…' : 'Заходим…';
+    $('text').textContent = online && score ? 'Возвращаемся на дорогу…' : 'Заходим…';
   } else if (offering) {
     $('title').textContent = 'Кролика сбили';
-    $('text').textContent = `Пройдено: ${rows(score)}. Можно продолжить с этого места.`;
+    $('text').textContent = `Пройдено: ${rows(score)}. ${
+      levelOf(score) > 1 ? 'Теперь можно возрождаться сколько угодно раз.' : 'Можно продолжить с этого места.'
+    }`;
     $('seconds').textContent = String(secondsLeft);
     $('time-bar').style.transform = `scaleX(${(secondsLeft - 1) / (CFG.reviveSeconds - 1)})`;
   } else if (state === 'over') {
@@ -153,8 +160,48 @@ function draw() {
   drawAccount(state !== 'menu' || formOpen);
   drawBoard(account);
   if (view === 'shop') shop.draw();
-  game.sound.setQuiet(state === 'crashed' || offering || state === 'ad' || state === 'over');
+  game.sound.setQuiet(state === 'crashed' || offering || state === 'ad' || state === 'over' || voice.talking.length > 0);
+  drawVoice();
   fit();
+}
+
+/** Кнопка микрофона и имена тех, кого слышно. Нажатие на имя выключает этого игрока. */
+function drawVoice() {
+  micButton.hidden = !shown.online;
+  micButton.setAttribute('aria-pressed', String(voice.mic === 'on'));
+  micButton.classList.toggle('busy', voice.mic === 'asking');
+  micButton.title = voice.mic === 'on' ? 'Выключить микрофон' : 'Включить микрофон';
+  const talking = shown.online ? voice.talking.slice(0, 3) : [];
+  const key = JSON.stringify(talking);
+  if ($('voices').dataset.shown === key) return;
+  $('voices').dataset.shown = key;
+  $('voices').replaceChildren(
+    ...talking.map(({ name, silenced }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chip';
+      button.setAttribute('aria-pressed', String(!silenced));
+      button.title = silenced ? 'Слышать игрока' : 'Не слышать игрока';
+      setButton(button, silenced ? 'silent' : 'voice', name);
+      button.addEventListener('click', () => {
+        voice.silence(name);
+        button.blur();
+      });
+      return button;
+    }),
+  );
+}
+
+let noteTimer = 0;
+async function toggleMic() {
+  if (!shown.online) return;
+  game.sound.unlock();
+  const error = await voice.toggle();
+  const text = error ?? (voice.mic === 'on' ? 'Тебя слышат все игроки' : '');
+  $('mic-note').textContent = text;
+  $('mic-note').hidden = !text;
+  clearTimeout(noteTimer);
+  noteTimer = window.setTimeout(() => ($('mic-note').hidden = true), 4000);
 }
 
 /** Кролик занимает место, которое осталось над панелью. */
@@ -223,7 +270,21 @@ game.onChange = (snapshot) => {
   // Сервер не узнал устройство: проверяем вход, чтобы предложить ввести PIN.
   if (snapshot.reason === 'denied' && shown.reason !== 'denied') void account.sync();
   shown = snapshot;
+  voice.setOnline(snapshot.online, () => account.token());
+  if (!snapshot.online) $('mic-note').hidden = true;
   draw();
+};
+voice.onChange = () => draw();
+let levelTimer = 0;
+game.onLevel = (level) => {
+  const box = $('level-up');
+  box.querySelector('b')!.textContent = `Уровень ${level}!`;
+  box.querySelector('span')!.textContent = level === 2 ? 'Теперь возрождайся сколько угодно' : 'Машины едут быстрее';
+  // Скрываем и показываем заново, чтобы появление проигралось и на следующем уровне.
+  box.hidden = true;
+  requestAnimationFrame(() => (box.hidden = game.state !== 'playing'));
+  clearTimeout(levelTimer);
+  levelTimer = window.setTimeout(() => (box.hidden = true), 2800);
 };
 game.onSaved = () => void account.sync();
 account.onChange = () => {
@@ -443,6 +504,10 @@ muteButton.addEventListener('click', () => {
   mute();
   muteButton.blur();
 });
+micButton.addEventListener('click', () => {
+  void toggleMic();
+  micButton.blur();
+});
 musicButton.addEventListener('click', () => {
   showMusic(game.sound.toggleMusic());
   musicButton.blur();
@@ -465,6 +530,7 @@ bindInput(canvas, $('pad'), {
     if (view !== 'main') show('main');
   },
   mute,
+  mic: () => void toggleMic(),
   isPlaying: () => game.state === 'playing',
 });
 
@@ -487,4 +553,4 @@ if (account.name) void account.sync();
 else void account.loadBoard();
 
 // Доступ из консоли во время разработки; в сборку не попадает.
-if (import.meta.env.DEV) Object.assign(window, { game, account });
+if (import.meta.env.DEV) Object.assign(window, { game, account, voice });

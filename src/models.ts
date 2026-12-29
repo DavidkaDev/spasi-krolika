@@ -162,34 +162,94 @@ export function createVehicle(kind: VehicleKind, color: number) {
 
 // ---------- Природа и дорога ----------
 
-export function createTree(variant: number) {
+interface Theme {
+  sky: number;
+  /** Две полосы поля, его края и пучки травы. */
+  field: [number, number];
+  edge: number;
+  tuft: number;
+  /** Ёлка снизу вверх, крона дерева, куст, ягоды. */
+  fir: [number, number, number];
+  crown: [number, number];
+  bush: [number, number];
+  berry: number;
+  cactus?: boolean;
+  /** Идёт снег. */
+  snow?: boolean;
+}
+
+/** Виды уровней: лето, осень, зима, пустыня, страна сладостей. Дальше по кругу. */
+const THEMES: Theme[] = [
+  {
+    sky: 0xbfe6f5, field: [0x8fcf5a, 0x86c653], edge: 0x6aa945, tuft: 0x5fa03c,
+    fir: [0x2f7d4f, 0x38905b, 0x45a56a], crown: [0x5fae3e, 0x74c24d], bush: [0x4d9b45, 0x62b152], berry: 0xe8434f,
+  },
+  {
+    sky: 0xf7d9b0, field: [0xdcb350, 0xd2a746], edge: 0xb58a37, tuft: 0xa9772c,
+    fir: [0x4d7a45, 0x5c8a4c, 0x6d9a55], crown: [0xd9601f, 0xf08a2c], bush: [0xb8431f, 0xd05a28], berry: 0xffd23f,
+  },
+  {
+    sky: 0xd5e4f3, field: [0xdde9f4, 0xd0dfed], edge: 0xb5c9dc, tuft: 0x9db7ce,
+    fir: [0x3c7a6b, 0x9fc4c4, 0xf4f9fd], crown: [0xc9dcea, 0xf4f9fd], bush: [0xb9cfe0, 0xeaf3fa], berry: 0xd42f33, snow: true,
+  },
+  {
+    sky: 0xfbe3b4, field: [0xf0d08a, 0xe8c67c], edge: 0xd2aa5e, tuft: 0xb98f45,
+    fir: [0x3f8f55, 0x4aa163, 0x58b371], crown: [0x4a9a58, 0x5bae68], bush: [0xb07f4f, 0xc49563], berry: 0xf06292, cactus: true,
+  },
+  {
+    sky: 0xf9d3ea, field: [0xf6b6d6, 0xf0a9cc], edge: 0xd986b2, tuft: 0xffffff,
+    fir: [0x8e6bd8, 0xa583e6, 0xbd9ff2], crown: [0x55c4d8, 0x86dcea], bush: [0xffd45c, 0xffe28f], berry: 0xe5383b,
+  },
+];
+const themeNumber = (level: number) => (level - 1) % THEMES.length;
+
+/** Цвет неба и земли до горизонта на этом уровне и идёт ли снег. */
+export function skyOf(level: number) {
+  const { sky, edge, snow = false } = THEMES[themeNumber(level)];
+  return { sky, edge, snow };
+}
+
+export function createTree(variant: number, level = 1) {
+  const number = themeNumber(level);
+  const { fir, crown, bush, berry, cactus } = THEMES[number];
   return mesh(
-    cached(`tree-${variant}`, () => {
+    cached(`tree-${variant}-${number}`, () => {
+      if (cactus && variant < 2) {
+        const arm = (side: number, y: number) => [
+          paint(new THREE.CapsuleGeometry(0.16, 0.35, 4, 8).rotateZ(Math.PI / 2), crown[0], [side * 0.42, y, 0]),
+          paint(new THREE.CapsuleGeometry(0.16, 0.5, 4, 8), crown[1], [side * 0.66, y + 0.3, 0]),
+        ];
+        return [
+          paint(new THREE.CapsuleGeometry(0.3, variant ? 1.2 : 1.8, 6, 10), crown[0], [0, variant ? 0.85 : 1.15, 0]),
+          ...arm(1, 0.85),
+          ...(variant ? [] : arm(-1, 1.2)),
+          ball([0.13, 0.1, 0.13], berry, [0, variant ? 1.78 : 2.38, 0]),
+        ];
+      }
       const trunk = paint(new THREE.CylinderGeometry(0.14, 0.2, 0.8, 8), 0x7a5236, [0, 0.4, 0]);
       if (variant === 0)
         return [
           trunk,
-          paint(new THREE.ConeGeometry(0.85, 1.3, 9), 0x2f7d4f, [0, 1.25, 0]),
-          paint(new THREE.ConeGeometry(0.65, 1.1, 9), 0x38905b, [0, 1.95, 0]),
-          paint(new THREE.ConeGeometry(0.42, 0.9, 9), 0x45a56a, [0, 2.6, 0]),
+          paint(new THREE.ConeGeometry(0.85, 1.3, 9), fir[0], [0, 1.25, 0]),
+          paint(new THREE.ConeGeometry(0.65, 1.1, 9), fir[1], [0, 1.95, 0]),
+          paint(new THREE.ConeGeometry(0.42, 0.9, 9), fir[2], [0, 2.6, 0]),
         ];
       if (variant === 1)
         return [
           trunk,
-          ball([0.85, 0.8, 0.85], 0x5fae3e, [0, 1.45, 0]),
-          ball([0.55, 0.5, 0.55], 0x74c24d, [0.25, 2.05, 0.1]),
+          ball([0.85, 0.8, 0.85], crown[0], [0, 1.45, 0]),
+          ball([0.55, 0.5, 0.55], crown[1], [0.25, 2.05, 0.1]),
         ];
       return [
-        ball([0.75, 0.55, 0.7], 0x4d9b45, [0, 0.45, 0]),
-        ball([0.45, 0.4, 0.45], 0x62b152, [0.4, 0.4, 0.3]),
-        ball([0.09, 0.09, 0.09], 0xe8434f, [0.1, 0.9, 0.45]),
-        ball([0.09, 0.09, 0.09], 0xe8434f, [-0.4, 0.7, 0.45]),
-        ball([0.09, 0.09, 0.09], 0xe8434f, [0.5, 0.65, 0.65]),
+        ball([0.75, 0.55, 0.7], bush[0], [0, 0.45, 0]),
+        ball([0.45, 0.4, 0.45], bush[1], [0.4, 0.4, 0.3]),
+        ball([0.09, 0.09, 0.09], berry, [0.1, 0.9, 0.45]),
+        ball([0.09, 0.09, 0.09], berry, [-0.4, 0.7, 0.45]),
+        ball([0.09, 0.09, 0.09], berry, [0.5, 0.65, 0.65]),
       ];
     }),
   );
 }
-
 export function createCarrot() {
   return mesh(
     cached('carrot', () => [
@@ -206,20 +266,22 @@ const WIDTH = 130;
 const FIELD = (CFG.maxCol * 2 + 1) * CFG.tile;
 
 /** Полоса земли: игровая зона светлее, недоступные края темнее. */
-export function createGround(kind: 'grassA' | 'grassB' | 'road', dashes: boolean) {
+export function createGround(kind: 'grassA' | 'grassB' | 'road', dashes: boolean, level = 1) {
   const t = CFG.tile;
+  const number = themeNumber(level);
+  const { field, edge, tuft } = THEMES[number];
   return mesh(
-    cached(`${kind}-${dashes}`, () => {
+    // Асфальт на всех уровнях одинаковый.
+    cached(kind === 'road' ? `road-${dashes}` : `${kind}-${number}`, () => {
       if (kind !== 'road') {
-        const c = kind === 'grassA' ? 0x8fcf5a : 0x86c653;
         const parts = [
-          box([WIDTH, 0.5, t], 0x6aa945, [0, -0.25, 0]),
-          box([FIELD, 0.06, t], c, [0, 0, 0]),
+          box([WIDTH, 0.5, t], edge, [0, -0.25, 0]),
+          box([FIELD, 0.06, t], field[kind === 'grassA' ? 0 : 1], [0, 0, 0]),
         ];
         // Пучки травы, чтобы поле не выглядело пустым.
         for (let i = 0; i < 6; i++) {
           const x = -FIELD / 2 + 1.6 + i * 4.3;
-          parts.push(paint(new THREE.ConeGeometry(0.06, 0.22, 4), 0x5fa03c, [x, 0.12, i % 2 ? 0.7 : -0.7]));
+          parts.push(paint(new THREE.ConeGeometry(0.06, 0.22, 4), tuft, [x, 0.12, i % 2 ? 0.7 : -0.7]));
         }
         return parts;
       }
@@ -237,6 +299,23 @@ export function createGround(kind: 'grassA' | 'grassB' | 'road', dashes: boolean
   );
 }
 
+/** Черта в клетку и флаги: здесь начинается новый уровень. Кролика они не заслоняют. */
+export function createFinish() {
+  return mesh(
+    cached('finish', () => {
+      const parts = [box([FIELD, 0.03, 1.4], 0xffffff, [0, 0.03, 0])];
+      const size = 0.7;
+      for (let i = 0; i * size < FIELD - 0.1; i++)
+        parts.push(box([size, 0.03, size], 0x22303a, [(i + 0.5) * size - FIELD / 2, 0.036, i % 2 ? 0.35 : -0.35]));
+      for (const side of [-1, 1]) {
+        const x = side * (FIELD / 2 + 0.5);
+        parts.push(paint(new THREE.CylinderGeometry(0.09, 0.09, 3.4, 8), 0xfffaf0, [x, 1.7, 0]));
+        parts.push(box([1.3, 0.8, 0.06], 0xd42f33, [x + side * 0.7, 2.9, 0]));
+      }
+      return parts;
+    }),
+  );
+}
 // ---------- Костюмы ----------
 
 const GOLD = 0xffc93c;

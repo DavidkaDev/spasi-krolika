@@ -21,6 +21,7 @@ interface Handlers {
   confirm(): void;
   back(): void;
   mute(): void;
+  mic(): void;
   isPlaying(): boolean;
 }
 
@@ -30,6 +31,7 @@ export function bindInput(canvas: HTMLElement, pad: HTMLElement, on: Handlers) {
     // Игрок печатает имя: буквы не должны управлять игрой.
     if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'KeyM') return on.mute();
+    if (e.code === 'KeyV' && !e.repeat) return on.mic();
     if (e.code === 'Escape') return on.back();
     if (!on.isPlaying()) {
       // На кнопке в фокусе Enter и пробел нажимают саму кнопку.

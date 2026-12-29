@@ -33,6 +33,8 @@ type API struct {
 	logins limiter
 	// lines: игроки общего мира, до которых не доходит WebSocket.
 	lines lines
+	// voices: голосовой чат общего мира.
+	voices voiceHub
 }
 
 func (a *API) Routes(mux *http.ServeMux) {
