@@ -316,6 +316,16 @@ button:focus-visible {
   overflow-y: auto;
 }
 
+#panel.late {
+  animation: late 0.01s 0.8s both;
+}
+
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
+
 @media (max-height: 520px) and (min-width: 700px) {
   .panel {
     bottom: 12px;

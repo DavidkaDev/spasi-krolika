@@ -78,10 +78,12 @@ function draw() {
 
   $('logo').hidden = state !== 'menu' || formOpen;
   $('thanks').textContent = account.name ? `Спасибо за игру, ${account.name}!` : 'Спасибо за игру!';
-  quitButton.hidden = state !== 'playing';
+  quitButton.hidden = state !== 'playing' && state !== 'crashed' && !offering;
   $('pad').hidden = state !== 'playing';
   $('hint').hidden = state !== 'playing' || hopsToLearn <= 0;
 
+  // Новый забег начинается за доли секунды: окно ожидания нужно, только если связь медленная.
+  $('panel').classList.toggle('late', joining && online);
   $('panel').hidden = !(resting || joining || offering) || view === 'shop' || boardOnly;
   $('shop').hidden = view !== 'shop';
   $('board').hidden = !resting || view === 'shop' || !(wide.matches || boardOnly);
@@ -272,20 +274,32 @@ game.onChange = (snapshot) => {
   shown = snapshot;
   voice.setOnline(snapshot.online, () => account.token());
   if (!snapshot.online) $('mic-note').hidden = true;
+  if (snapshot.state === 'playing' && news) {
+    banner(...news);
+    news = null;
+  }
   draw();
 };
 voice.onChange = () => draw();
-let levelTimer = 0;
-game.onLevel = (level) => {
+/** Что показать в начале нового забега. */
+let news: [string, string] | null = null;
+game.onRestart = (score, isRecord) => {
+  news = [isRecord ? 'Новый рекорд!' : 'Ещё раз!', `Пройдено: ${rows(score)}`];
+};
+game.onLevel = (level) =>
+  banner(`Уровень ${level}!`, level === 2 ? 'Теперь возрождайся сколько угодно' : 'Машины едут быстрее');
+
+let bannerTimer = 0;
+function banner(title: string, text: string) {
   const box = $('level-up');
-  box.querySelector('b')!.textContent = `Уровень ${level}!`;
-  box.querySelector('span')!.textContent = level === 2 ? 'Теперь возрождайся сколько угодно' : 'Машины едут быстрее';
-  // Скрываем и показываем заново, чтобы появление проигралось и на следующем уровне.
+  box.querySelector('b')!.textContent = title;
+  box.querySelector('span')!.textContent = text;
+  // Скрываем и показываем заново, чтобы появление проигралось и в следующий раз.
   box.hidden = true;
   requestAnimationFrame(() => (box.hidden = game.state !== 'playing'));
-  clearTimeout(levelTimer);
-  levelTimer = window.setTimeout(() => (box.hidden = true), 2800);
-};
+  clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => (box.hidden = true), 2800);
+}
 game.onSaved = () => void account.sync();
 account.onChange = () => {
   if (account.player) game.raiseBest(account.player.best);
@@ -458,7 +472,9 @@ $('revive').addEventListener('click', async () => {
 });
 $('give-up').addEventListener('click', () => game.finish());
 // Вкладку закрыли во время выбора: результат не должен пропасть.
-window.addEventListener('pagehide', () => game.finish());
+window.addEventListener('pagehide', () => {
+  if (game.state !== 'playing') game.quit();
+});
 
 async function play() {
   if (account.name) {

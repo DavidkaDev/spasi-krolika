@@ -36,6 +36,8 @@ export class Game {
   onChange: (s: Snapshot) => void = () => {};
   /** Сервер записал забег в аккаунт. */
   onSaved: () => void = () => {};
+  /** Кролика сбили, и сразу начинается новый забег. */
+  onRestart: (score: number, isRecord: boolean) => void = () => {};
   /** Кролик прошёл большую дорогу и попал на новый уровень. */
   onLevel: (level: number) => void = () => {};
 
@@ -272,6 +274,7 @@ export class Game {
     this.carrots = msg.carrots;
     if (msg.reason === 'idle') this.reason = 'idle';
     if (this.state === 'over') this.emit();
+    else if (this.state === 'crashed' || this.state === 'offer') this.restart();
     else this.closeRun();
   }
 
@@ -292,9 +295,9 @@ export class Game {
     if (this.state !== 'over') this.leaveWorld(reason);
   }
 
-  /** Заканчивает забег в общем мире по желанию игрока. */
+  /** Заканчивает игру по желанию игрока: только после этого показываются итоги. */
   quit() {
-    if (!this.link || this.state !== 'playing') return;
+    if (!this.link || !['playing', 'crashed', 'offer', 'ad'].includes(this.state)) return;
     this.link.quit();
     this.closeRun();
   }
@@ -486,22 +489,35 @@ export class Game {
     this.link?.revive();
   }
 
-  /** Заканчивает игру: только здесь засчитываются рекорд и результат. */
+  /** Игрок не стал возрождаться: результат засчитан, дальше новый забег. */
   finish() {
     if (this.state !== 'crashed' && this.state !== 'offer' && this.state !== 'ad') return;
     this.link?.quit();
-    this.closeRun();
+    this.restart();
+  }
+
+  private restart() {
+    this.keepBest();
+    this.onRestart(this.score, this.isRecord);
+    this.reason = null;
+    this.expectSpawn = true;
+    this.setState('joining');
+    this.link?.again();
   }
 
   private closeRun() {
     this.others.clear();
+    this.keepBest();
+    this.setState('over');
+  }
+
+  private keepBest() {
     if (this.score > this.best) {
       this.best = this.score;
       this.isRecord = true;
       localStorage.setItem(BEST_KEY, String(this.best));
       this.sound.record();
     }
-    this.setState('over');
   }
 
   /** Рекорд с сервера может быть выше местного. */
