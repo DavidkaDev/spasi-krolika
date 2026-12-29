@@ -230,7 +230,7 @@ function drawAccount(hidden: boolean) {
   $('stats').textContent = locked
     ? 'Войди, чтобы игры снова сохранялись.'
     : status === 'offline'
-      ? 'Нет связи с сервером. Игры сохранены здесь и отправятся позже.'
+      ? 'Нет связи с сервером. Проверь интернет.'
       : player?.hasPin === false
         ? 'Придумай PIN, чтобы входить с других устройств.'
         : player
