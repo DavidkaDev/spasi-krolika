@@ -201,7 +201,17 @@ const THEMES: Theme[] = [
     fir: [0x8e6bd8, 0xa583e6, 0xbd9ff2], crown: [0x55c4d8, 0x86dcea], bush: [0xffd45c, 0xffe28f], berry: 0xe5383b,
   },
 ];
-const themeNumber = (level: number) => (level - 1) % THEMES.length;
+const SUMMER = 0;
+const WINTER = 2;
+/** Декабрь, январь и февраль: игра начинается со снежной зимы, а лето стоит на её месте. */
+const isWinter = [11, 0, 1].includes(new Date().getMonth());
+
+function themeNumber(level: number) {
+  const number = (level - 1) % THEMES.length;
+  if (isWinter && number === SUMMER) return WINTER;
+  if (isWinter && number === WINTER) return SUMMER;
+  return number;
+}
 
 /** Цвет неба и земли до горизонта на этом уровне и идёт ли снег. */
 export function skyOf(level: number) {
