@@ -7,6 +7,10 @@
     .fill .top { fill: #fffaf0; }
     .fill .bottom { fill: #ffc21a; }
     .fill .tyre { fill: #11181d; stroke: #5d6b75; stroke-width: 5px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: no-preference) {
+      .spin { animation: spin 1.8s linear infinite; }
+    }
   </style>
   <g transform="translate(415 164)">
   <g stroke="#22303a" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
@@ -33,11 +37,12 @@
     <circle cx="49" cy="-7" r="7"/>
   </g>
   <g fill="none" stroke="#22303a" stroke-width="7" stroke-linecap="round">
-    <path d="M-58 -38 Q-44 -50 -28 -48"/>
-    <path d="M62 -38 Q48 -50 32 -48"/>
-    <path d="M2 40 V50 M-14 58 Q-6 50 2 50 Q10 50 18 58"/>
+    <path d="M-60 -36 Q-44 -54 -24 -42"/>
+    <path d="M64 -36 Q48 -54 28 -42"/>
+    <path d="M-27 48 Q2 60 31 48 Q26 77 2 77 Q-22 77 -27 48 Z" fill="#8e1f2c" stroke-linejoin="round"/>
   </g>
-  <path d="M-10 28 H14 L2 42 Z" fill="#f59bab" stroke="#f59bab" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M-11 70 Q2 58 15 70 Q9 74 2 74 Q-5 74 -11 70 Z" fill="#f59bab"/>
+  <path d="M-9 27 H13 L2 39 Z" fill="#f59bab" stroke="#f59bab" stroke-width="6" stroke-linejoin="round"/>
   </g>
   <!-- Подложка закрывает просветы между буквами. -->
   <path d="M350 279 H488 V400 H350 Z M694 454 H726 V530 H694 Z M98 486 H118 V510 H98 Z" fill="#22303a"/>
@@ -59,11 +64,12 @@
     <text x="350" y="550" font-size="152" class="bottom">ЛИКА</text>
     <circle cx="288" cy="497" r="56" class="tyre"/>
   </g>
-  <g transform="translate(288 497)">
+  <g transform="translate(288 497)"><g class="spin">
+    <path d="M-46 0 A46 46 0 0 1 0 -46 M46 0 A46 46 0 0 1 0 46" fill="none" stroke="#8b9aa5" stroke-width="6" stroke-linecap="round"/>
     <circle r="36" fill="#e6ebef"/>
     <g fill="#22303a"><rect x="-6" y="-27" width="12" height="24" rx="4" transform="rotate(0)"/><rect x="-6" y="-27" width="12" height="24" rx="4" transform="rotate(72)"/><rect x="-6" y="-27" width="12" height="24" rx="4" transform="rotate(144)"/><rect x="-6" y="-27" width="12" height="24" rx="4" transform="rotate(216)"/><rect x="-6" y="-27" width="12" height="24" rx="4" transform="rotate(288)"/></g>
     <circle r="9" fill="#d42f33"/>
-  </g>
+  </g></g>
   <g transform="translate(318 284)">
     <rect x="-27" y="-24" width="54" height="50" rx="24" fill="#fffaf0" stroke="#22303a" stroke-width="11"/>
     <path d="M-8 6 V16 M8 6 V16" stroke="#22303a" stroke-width="6" stroke-linecap="round"/>
