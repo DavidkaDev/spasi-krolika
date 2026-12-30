@@ -309,6 +309,30 @@ export function createGround(kind: 'grassA' | 'grassB' | 'road', dashes: boolean
   );
 }
 
+/** Ряд снежной горки: на любом уровне она белая, со стрелкой вниз и флажками по краям. */
+export function createSlope(index: number) {
+  const t = CFG.tile;
+  const odd = index % 2;
+  return mesh(
+    cached(`slope-${odd}`, () => {
+      const parts = [
+        box([WIDTH, 0.5, t], 0xc9dbe8, [0, -0.25, 0]),
+        box([FIELD, 0.06, t], odd ? 0xffffff : 0xe6f1fa, [0, 0, 0]),
+      ];
+      for (const x of [-8, 0, 8])
+        for (const side of [-1, 1])
+          parts.push(paint(new THREE.BoxGeometry(1.5, 0.03, 0.34).rotateY(side * 0.6), 0x5aa9e6, [x + side * 0.58, 0.045, 0]));
+      for (const side of [-1, 1]) {
+        const x = side * (FIELD / 2 + 0.3);
+        parts.push(ball([0.7, 0.45, 1.15], 0xffffff, [x + side * 0.6, 0.05, 0]));
+        parts.push(paint(new THREE.CylinderGeometry(0.06, 0.06, 1.5, 6), 0xfffaf0, [x, 0.75, 0]));
+        parts.push(box([0.6, 0.4, 0.05], odd ? 0xd42f33 : 0x2f7de1, [x + side * 0.33, 1.3, 0]));
+      }
+      return parts;
+    }),
+  );
+}
+
 /** Черта в клетку и флаги: здесь начинается новый уровень. Кролика они не заслоняют. */
 export function createFinish() {
   return mesh(
@@ -381,6 +405,106 @@ const COSTUMES: Record<string, () => THREE.BufferGeometry[]> = {
     soft([0.13, 0.42, 0.13], 0xff7a1a, [0.17, 0.8, 0.62], 0.05),
     box([0.03, 0.4, 0.03], 0x8794a3, [0.2, 1.15, 0.42]),
     ball([0.06, 0.06, 0.06], 0xe5383b, [0.2, 1.38, 0.42]),
+  ],
+
+  chef: () => [
+    ball([0.43, 0.41, 0.42], 0xffffff, [0, 0.52, 0.12]),
+    collar(0xe5383b, 0.07),
+    paint(new THREE.CylinderGeometry(0.24, 0.22, 0.24, 18), 0xffffff, [0, 1.36, -0.3]),
+    ...[[-0.14, 0.05], [0.14, 0.05], [0, -0.14], [0, 0.1]].map(([x, z]) => ball([0.19, 0.17, 0.19], 0xffffff, [x, 1.56, -0.3 + z])),
+  ],
+
+  cowboy: () => [
+    collar(0xd42f33, 0.08),
+    paint(new THREE.CylinderGeometry(0.52, 0.52, 0.05, 24), 0x8a5a2b, [0, 1.2, -0.3], [1, 1, 0.85]),
+    paint(new THREE.CylinderGeometry(0.2, 0.28, 0.3, 18), 0x9c6833, [0, 1.36, -0.3]),
+    paint(new THREE.CylinderGeometry(0.285, 0.29, 0.07, 18), 0x3b2414, [0, 1.25, -0.3]),
+  ],
+
+  bee: () => [
+    ball([0.43, 0.43, 0.52], 0xffcf2e, [0, 0.51, 0.13]),
+    ...[-0.12, 0.12, 0.34].map((z) => paint(new THREE.TorusGeometry(z === 0.12 ? 0.42 : 0.375, 0.05, 6, 24), 0x2a2430, [0, 0.51, z])),
+    ball([0.3, 0.04, 0.2], 0xe4f6ff, [-0.38, 0.98, 0.2]),
+    ball([0.3, 0.04, 0.2], 0xe4f6ff, [0.38, 0.98, 0.2]),
+    ...[-0.07, 0.07].flatMap((x) => [
+      box([0.03, 0.26, 0.03], 0x2a2430, [x, 1.36, -0.42]),
+      ball([0.06, 0.06, 0.06], 0xffcf2e, [x, 1.5, -0.42]),
+    ]),
+  ],
+
+  santa: () => [
+    ball([0.44, 0.43, 0.46], 0xd42f33, [0, 0.52, 0.13]),
+    paint(new THREE.TorusGeometry(0.42, 0.06, 6, 24), 0x2a2430, [0, 0.52, 0.12]),
+    collar(0xffffff, 0.11),
+    paint(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 18), 0xffffff, [0, 1.25, -0.3]),
+    paint(new THREE.ConeGeometry(0.26, 0.55, 18).rotateX(0.35), 0xd42f33, [0, 1.52, -0.21]),
+    ball([0.1, 0.1, 0.1], 0xffffff, [0, 1.79, -0.1]),
+    ball([0.23, 0.2, 0.12], 0xffffff, [0, 0.74, -0.52]),
+  ],
+
+  pirate: () => [
+    collar(0x2a2430, 0.08),
+    dome(0x23232b, [0.35, 0.26, 0.35], [0, 1.13, -0.3]),
+    soft([0.95, 0.2, 0.1], 0x23232b, [0, 1.24, -0.55], 0.04),
+    ball([0.09, 0.08, 0.03], 0xffffff, [0, 1.26, -0.61]),
+    // Повязка на глазу.
+    ball([0.1, 0.11, 0.05], 0x23232b, [0.19, 1.02, -0.54]),
+    paint(new THREE.TorusGeometry(0.36, 0.02, 6, 24).rotateX(Math.PI / 2).rotateZ(0.12), 0x23232b, [0, 1.03, -0.27]),
+    soft([0.07, 0.07, 0.62], 0xcfd6dc, [0.42, 0.45, 0.1], 0.02),
+    soft([0.2, 0.05, 0.06], GOLD, [0.42, 0.45, 0.32], 0.02),
+  ],
+
+  ninja: () => [
+    ball([0.43, 0.42, 0.5], 0x2b2f3a, [0, 0.51, 0.13]),
+    paint(new THREE.TorusGeometry(0.41, 0.045, 6, 24), 0xd42f33, [0, 0.51, 0.1]),
+    ball([0.38, 0.2, 0.36], 0x2b2f3a, [0, 0.8, -0.26]),
+    paint(new THREE.CylinderGeometry(0.345, 0.355, 0.1, 20), 0xd42f33, [0, 1.14, -0.26]),
+    soft([0.08, 0.05, 0.4], 0xd42f33, [-0.08, 1.12, 0.2], 0.02),
+    soft([0.08, 0.05, 0.32], 0xd42f33, [0.08, 1.06, 0.18], 0.02),
+    paint(new RoundedBoxGeometry(0.07, 0.07, 0.95, 2, 0.02).rotateX(0.35).rotateY(0.6), 0x14161c, [0, 0.98, 0.3]),
+  ],
+
+  dino: () => [
+    ball([0.44, 0.44, 0.53], 0x4fb85a, [0, 0.51, 0.14]),
+    dome(0x4fb85a, [0.38, 0.32, 0.38], [0, 1.08, -0.22]),
+    paint(new THREE.ConeGeometry(0.2, 0.7, 12).rotateX(Math.PI / 2), 0x4fb85a, [0, 0.42, 0.9]),
+    ...([[1.42, -0.24, 0.13], [1.25, 0.06, 0.13], [1, 0.22, 0.15], [0.94, 0.48, 0.15], [0.66, 0.76, 0.11]] as Vec3[]).map(([y, z, r]) =>
+      paint(new THREE.ConeGeometry(r, r * 2, 4), 0xffb52e, [0, y, z], [0.45, 1, 1]),
+    ),
+  ],
+
+  wizard: () => [
+    cape(0x3a3fa8, 0.74, 0.95),
+    collar(GOLD, 0.06),
+    paint(new THREE.CylinderGeometry(0.46, 0.46, 0.05, 24), 0x3a3fa8, [0, 1.2, -0.3]),
+    paint(new THREE.ConeGeometry(0.29, 0.85, 18), 0x4b51c9, [0, 1.63, -0.3]),
+    paint(new THREE.CylinderGeometry(0.285, 0.295, 0.08, 18), GOLD, [0, 1.26, -0.3]),
+    ball([0.05, 0.05, 0.03], GOLD, [0.08, 1.5, -0.5]),
+    ball([0.05, 0.05, 0.03], GOLD, [-0.06, 1.66, -0.12]),
+    ball([0.05, 0.05, 0.03], GOLD, [0.1, 1.5, -0.1]),
+    box([0.05, 0.9, 0.05], 0x7a5236, [0.5, 0.6, -0.1]),
+    ball([0.1, 0.1, 0.1], 0x6fe3ff, [0.5, 1.1, -0.1]),
+  ],
+
+  robot: () => [
+    soft([0.82, 0.72, 0.86], 0xaeb9c6, [0, 0.55, 0.14], 0.1),
+    soft([0.4, 0.24, 0.06], 0x24384a, [0, 0.72, 0.58], 0.03),
+    ball([0.05, 0.05, 0.03], 0x5cf08a, [-0.1, 0.72, 0.62]),
+    ball([0.05, 0.05, 0.03], 0xffcf4a, [0.03, 0.72, 0.62]),
+    ball([0.05, 0.05, 0.03], 0xff5a4d, [0.14, 0.72, 0.62]),
+    collar(0x6b7785, 0.1),
+    soft([0.56, 0.16, 0.5], 0xaeb9c6, [0, 1.26, -0.26], 0.05),
+    box([0.04, 0.3, 0.04], 0x6b7785, [0, 1.46, -0.26]),
+    ball([0.08, 0.08, 0.08], 0xff5a4d, [0, 1.65, -0.26]),
+  ],
+
+  angel: () => [
+    collar(0xffffff, 0.09),
+    ...[-1, 1].flatMap((side) => [
+      paint(new THREE.SphereGeometry(1, 12, 8).rotateZ(side * 0.5), 0xffffff, [side * 0.5, 0.98, 0.25], [0.42, 0.12, 0.2]),
+      paint(new THREE.SphereGeometry(1, 12, 8).rotateZ(side * 0.2), 0xeaf4ff, [side * 0.46, 0.84, 0.36], [0.32, 0.1, 0.16]),
+    ]),
+    paint(new THREE.TorusGeometry(0.24, 0.04, 8, 24).rotateX(Math.PI / 2), GOLD, [0, 1.75, -0.28]),
   ],
 
   king: () => [

@@ -18,6 +18,17 @@ interface PendingGame extends GameResult {
   playedAt: number;
 }
 
+/** Кто может банить: админ и его заместители. */
+export type Role = 'admin' | 'deputy';
+
+export const ROLE_NAMES: Record<Role, string> = { admin: 'Админ', deputy: 'Зам. админа' };
+
+/** Имена забаненных и заместителей. */
+interface Judged {
+  names: string[];
+  deputies: string[];
+}
+
 export interface Player {
   name: string;
   best: number;
@@ -28,6 +39,10 @@ export interface Player {
   balance: number;
   owned: string[];
   costume: string;
+  /** Сколько помощников лежит про запас. */
+  helpers?: Record<string, number>;
+  /** Может банить других игроков. */
+  role?: Role;
   /** Цвет меха, #rrggbb. */
   color: string;
   /** undefined: игрок сохранён в браузере до появления PIN. */
@@ -169,7 +184,7 @@ export class Account {
   }
 
   /** Меняет что-то в аккаунте: костюм, цвет или PIN. Возвращает текст ошибки или null. */
-  async change(action: 'buy' | 'costume' | 'color' | 'pin', body: object) {
+  async change(action: 'buy' | 'costume' | 'color' | 'pin' | 'helper', body: object) {
     const profile = this.profile;
     if (!profile?.token) return 'Сначала войди.';
     try {
@@ -180,6 +195,24 @@ export class Account {
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) void this.sync();
       return explain(error);
+    }
+  }
+
+  /** Имена забаненных; name и on банят или прощают игрока. */
+  bans(name?: string, on = true) {
+    return this.judge(name === undefined ? '/api/bans' : '/api/ban', name === undefined ? {} : { name, on });
+  }
+
+  /** Админ назначает заместителя или снимает его. */
+  deputy(name: string, on: boolean) {
+    return this.judge('/api/deputy', { name, on });
+  }
+
+  private async judge(path: string, body: object): Promise<Judged | { error: string }> {
+    try {
+      return await request<Judged>('POST', path, this.profile?.token ?? null, body);
+    } catch (error) {
+      return { error: explain(error) };
     }
   }
 

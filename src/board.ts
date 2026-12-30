@@ -27,7 +27,7 @@ export function drawBoard(account: Account) {
   const { board, name } = account;
   $('top').replaceChildren(...(board?.top ?? []).map((r) => line(r.place, r.name, r.best, r.you)));
 
-  // Игрок вне десятки видит свою строку отдельно, под таблицей.
+  // Игрок не из первых мест видит свою строку отдельно, под таблицей.
   const you = board?.you;
   const outside = Boolean(you && !board!.top.some((r) => r.you));
   $('mine').replaceChildren(

@@ -22,6 +22,9 @@ interface Handlers {
   back(): void;
   mute(): void;
   mic(): void;
+  chat(): void;
+  /** Клавиши 1, 2 и 3: помощники по порядку. */
+  helper(index: number): void;
   isPlaying(): boolean;
 }
 
@@ -32,6 +35,10 @@ export function bindInput(canvas: HTMLElement, pad: HTMLElement, on: Handlers) {
     if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'KeyM') return on.mute();
     if (e.code === 'KeyV' && !e.repeat) return on.mic();
+    if (e.code === 'KeyT' && !e.repeat) {
+      e.preventDefault();
+      return on.chat();
+    }
     if (e.code === 'Escape') return on.back();
     if (!on.isPlaying()) {
       // На кнопке в фокусе Enter и пробел нажимают саму кнопку.
@@ -42,6 +49,8 @@ export function bindInput(canvas: HTMLElement, pad: HTMLElement, on: Handlers) {
       }
       return;
     }
+    const digit = /^(?:Digit|Numpad)([1-3])$/.exec(e.code);
+    if (digit && !e.repeat) return on.helper(Number(digit[1]) - 1);
     const dir = KEYS[e.code];
     if (!dir) return;
     e.preventDefault();

@@ -16,6 +16,8 @@ export interface RowSpec {
   trees: { col: number; variant: number; turn: number; scale: number }[];
   /** Колонка морковки. */
   carrot: number | null;
+  /** Ряд на снежном спуске. */
+  slope?: boolean;
 }
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
@@ -37,6 +39,8 @@ export class RoadBuilder {
   private grassLeft = 0;
   /** Колонка, в которой гарантированно есть проход между деревьями. */
   private pathCol = 0;
+  /** Строится большая дорога, машины на ней медленнее. */
+  private wide = false;
 
   build(): RowSpec {
     const index = this.next++;
@@ -49,8 +53,10 @@ export class RoadBuilder {
       if (index === start - 1 || index === end || index % CFG.levelRows === 0) {
         this.roadLeft = 0;
         this.grassLeft = 1;
-      } else if (index >= start) this.roadLeft = end - index;
-      else if (this.roadLeft === 0 && this.grassLeft === 0) {
+      } else if (index >= start) {
+        this.roadLeft = end - index;
+        this.wide = true;
+      } else if (this.roadLeft === 0 && this.grassLeft === 0) {
         this.roadLeft = Math.min(
           start - 1 - index,
           level > 1
@@ -58,6 +64,7 @@ export class RoadBuilder {
             : randInt(1, Math.round(lerp(CFG.lanesEasy, CFG.lanesHard, difficulty(index)))),
         );
         this.grassLeft = randInt(1, 2);
+        this.wide = this.roadLeft >= CFG.wideLanes;
       }
       if (this.roadLeft > 0) {
         road = true;
@@ -87,7 +94,7 @@ export class RoadBuilder {
 
     for (let col = -15; col <= 15; col++) {
       const outside = Math.abs(col) > CFG.maxCol;
-      let chance = outside ? 0.5 : 0.2;
+      let chance = outside ? 0.5 : CFG.treeChance;
       if (!outside && ((col >= lo && col <= hi) || (index >= 0 && index <= 2) || index % CFG.levelRows === 0)) chance = 0;
       if (index < 0) chance = outside || index < -3 ? 0.75 : 0;
       if (Math.random() >= chance) continue;
@@ -100,7 +107,7 @@ export class RoadBuilder {
     // Разметка нужна только между двумя полосами одной дороги.
     row.dashes = this.roadLeft > 0;
     const speed = rand(CFG.speedMin, CFG.speedMax) + d * CFG.speedBonus;
-    row.velocity = Math.random() < 0.5 ? -speed : speed;
+    row.velocity = (Math.random() < 0.5 ? -speed : speed) * (this.wide ? CFG.wideSpeed : 1);
 
     const kinds: VehicleKind[] =
       speed > 9

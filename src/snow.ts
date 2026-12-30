@@ -49,7 +49,7 @@ export class Snow {
       position.setXYZ(
         i,
         center.x - w / 2 + wrap(x - center.x, w),
-        wrap(b * h - this.time * (1.6 + e * 1.4), h),
+        center.y + wrap(b * h - this.time * (1.6 + e * 1.4), h),
         center.z - d * 0.7 + wrap(c * d - center.z, d),
       );
     }

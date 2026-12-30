@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { ROLE_NAMES, type Role } from './account';
+
+/** Подпись над кроликом: у админа и заместителей видно, кто они. */
+export const titled = (name: string, role?: Role) => (role ? `${ROLE_NAMES[role]} ${name}` : name);
 
 /** Ник над кроликом: текст рисуется на текстуру, которая всегда повёрнута к камере. */
 export function createLabel(name: string, color: string) {

@@ -54,11 +54,12 @@ CREATE TABLE IF NOT EXISTS purchases (
 // Морковки за все игры минус потраченные.
 const balanceSQL = `
 	(SELECT coalesce(sum(carrots), 0) FROM games WHERE player_id = ?1) -
-	(SELECT coalesce(sum(price), 0) FROM purchases WHERE player_id = ?1)`
+	(SELECT coalesce(sum(price), 0) FROM purchases WHERE player_id = ?1) -
+	(SELECT coalesce(sum(spent), 0) FROM helpers WHERE player_id = ?1)`
 
 // migrateShop добавляет магазин в базу, созданную до его появления.
 func (s *Store) migrateShop() error {
-	if _, err := s.db.Exec(shopSchema); err != nil {
+	if _, err := s.db.Exec(shopSchema + helpersSchema + bansSchema); err != nil {
 		return err
 	}
 	return errors.Join(
@@ -136,6 +137,10 @@ func (s *Store) Paint(ctx context.Context, playerID int64, color string) error {
 func (s *Store) loadShop(ctx context.Context, playerID int64, p *Player) error {
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT costume, color, `+balanceSQL+` FROM players WHERE id = ?1`, playerID).Scan(&p.Costume, &p.Color, &p.Balance); err != nil {
+		return err
+	}
+	var err error
+	if p.Helpers, err = s.loadHelpers(ctx, playerID); err != nil {
 		return err
 	}
 	rows, err := s.db.QueryContext(ctx,

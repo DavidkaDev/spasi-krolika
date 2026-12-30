@@ -135,6 +135,10 @@ type inbound struct {
 	Dir   string  `json:"dir"`
 	T     float64 `json:"t"`
 	C     float64 `json:"c"`
+	Item  string  `json:"item"`
+	Text  string  `json:"text"`
+	Watch bool    `json:"watch"`
+	V     float64 `json:"v"`
 }
 
 type pongMsg struct {
@@ -174,7 +178,7 @@ func (a *API) online(w http.ResponseWriter, r *http.Request) {
 	}
 	go c.write(ctx)
 	go s.ping(ctx, cancel)
-	if !a.enter(ctx, c, hello.Token) {
+	if !a.enter(ctx, c, hello) {
 		return
 	}
 	defer a.world.leave(c.id, c)
@@ -192,8 +196,8 @@ func (a *API) online(w http.ResponseWriter, r *http.Request) {
 }
 
 // enter проверяет ключ и пускает игрока в мир. При отказе сам закрывает соединение.
-func (a *API) enter(ctx context.Context, c *client, token string) bool {
-	id, err := a.store.PlayerByToken(ctx, token)
+func (a *API) enter(ctx context.Context, c *client, hello inbound) bool {
+	id, err := a.store.PlayerByToken(ctx, hello.Token)
 	if errors.Is(err, errNoPlayer) {
 		c.wire.close(closeDenied, "denied")
 		return false
@@ -208,7 +212,7 @@ func (a *API) enter(ctx context.Context, c *client, token string) bool {
 		return false
 	}
 	c.id = id
-	if !a.world.join(id, player.Name, player.Costume, player.Color, c) {
+	if !a.world.enter(id, player, c, hello.Watch) {
 		c.wire.close(closeFull, "full")
 		return false
 	}
@@ -222,6 +226,10 @@ func (a *API) receive(c *client, in inbound) bool {
 	c.last = now
 	if c.allowance < 0 {
 		return false
+	}
+	if in.K == "use" {
+		a.help(c, in.Item)
+		return true
 	}
 	a.world.with(c.id, c, func(run *runner) {
 		switch in.K {
@@ -237,6 +245,10 @@ func (a *API) receive(c *client, in inbound) bool {
 			a.world.finish(run, "")
 		case "watch":
 			a.world.watch(run, in.Step)
+		case "hit":
+			a.world.hit(run, in.V, in.T)
+		case "chat":
+			a.world.chat(run, in.Text)
 		case "spawn":
 			a.world.again(run)
 		}

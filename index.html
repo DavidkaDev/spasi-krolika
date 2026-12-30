@@ -3,6 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Спаси кролика" />
     <meta name="theme-color" content="#bfe6f5" />
     <title>Спаси кролика: проведи его через дорогу вместе с друзьями</title>
     <meta name="description" content="Проведи кролика через дорогу и не попади под машину. Все игроки на одной дороге, прямо в браузере, на телефоне и ноутбуке." />
@@ -46,6 +49,7 @@
 
     <div class="tools">
       <button id="quit" type="button" data-icon="flag" aria-label="Закончить забег" hidden>Закончить</button>
+      <button id="chat-open" class="icon" type="button" aria-label="Чат" data-icon="chat" aria-expanded="false" hidden></button>
       <button id="mic" class="icon" type="button" aria-label="Микрофон" aria-pressed="false" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M8.500 21h7" /></svg>
       </button>
@@ -91,12 +95,13 @@
       <button id="action" class="primary" type="button">Играть</button>
       <button id="watch" class="secondary wide" type="button" data-icon="eye" hidden>Смотреть за другими</button>
       <div class="pair tiles">
-        <button id="shop-open" class="tile" type="button" data-icon="shirt" hidden>Мой кролик</button>
+        <button id="shop-open" class="tile" type="button" data-icon="shirt">Скины</button>
         <button id="board-open" class="tile" type="button" data-icon="trophy">Рекорды</button>
+        <button id="bans-open" class="tile" type="button" data-icon="ban" hidden>Баны</button>
         <button id="to-menu" class="tile" type="button" hidden>В меню</button>
       </div>
       <section id="account" hidden>
-        <p><b id="player"></b></p>
+        <p><span id="role" hidden></span><b id="player"></b></p>
         <p id="stats"></p>
         <p>
           <button id="switch" class="link" type="button">Сменить игрока</button>
@@ -114,9 +119,14 @@
     </main>
 
     <section id="shop" class="panel" aria-labelledby="shop-title" hidden>
-      <header class="sign"><h2 id="shop-title">Мой кролик</h2></header>
+      <header class="sign"><h2 id="shop-title">Магазин</h2></header>
       <p id="balance"></p>
-      <div class="picker">
+      <div class="tabs">
+        <button id="tab-skins" type="button" data-icon="shirt">Скины</button>
+        <button id="tab-helpers" type="button" data-icon="shield">Помощники</button>
+      </div>
+      <ul id="goods" hidden></ul>
+      <div id="costumes" class="picker">
         <button id="prev" class="secondary" type="button" data-icon="prev" aria-label="Предыдущий костюм"></button>
         <p aria-live="polite"><b id="costume"></b><span id="position"></span></p>
         <button id="next" class="secondary" type="button" data-icon="forth" aria-label="Следующий костюм"></button>
@@ -130,6 +140,23 @@
       </div>
       <p id="shop-message" role="status"></p>
       <button id="shop-close" class="link" type="button" data-icon="back">Назад</button>
+    </section>
+
+    <section id="bans" class="panel" aria-labelledby="bans-title" hidden>
+      <header class="sign"><h2 id="bans-title" data-icon="ban">Баны</h2></header>
+      <form id="ban-form" novalidate>
+        <label for="ban-name">Имя игрока</label>
+        <input id="ban-name" type="text" maxlength="40" placeholder="Например, Аня" autocomplete="off" spellcheck="false" />
+        <div id="ban-names" class="names" role="group" aria-label="Похожие имена" hidden></div>
+        <button class="primary" type="submit" data-icon="ban">Забанить</button>
+        <button id="make-deputy" class="secondary" type="button" data-icon="shield" hidden>Сделать заместителем</button>
+      </form>
+      <p id="ban-message" role="status"></p>
+      <h3 id="deputies-title" hidden>Заместители</h3>
+      <ul id="deputies" class="people"></ul>
+      <h3 id="banned-title" hidden>Забанены</h3>
+      <ul id="banned" class="people"></ul>
+      <button id="bans-close" class="link" type="button" data-icon="back">Назад</button>
     </section>
 
     <aside id="board" class="panel" aria-labelledby="board-title" hidden>
@@ -151,6 +178,28 @@
         <button id="watch-menu" class="secondary" type="button" data-icon="home">В меню</button>
       </div>
     </section>
+
+    <!-- Надпись над взрывом, когда кролика сбила машина. -->
+    <div id="boom" aria-hidden="true" lang="en" hidden>
+      <svg viewBox="0 0 400 260">
+        <path d="m200 6 24 44 50-32 0 48 62-16-24 42 80 6-58 34 60 34-76 4 20 44-60-18-8 50-44-36-26 44-26-44-44 36-8-50-60 18 20-44-76-4 60-34-58-34 80-6-24-42 62 16 0-48 50 32Z" fill="#ff5a1f" stroke="#22303a" stroke-width="8" stroke-linejoin="round" />
+        <path d="m200 44 18 30 36-20 2 34 46-8-18 28 56 8-42 18 42 22-54 4 12 28-42-10-8 32-30-24-18 30-18-30-30 24-8-32-42 10 12-28-54-4 42-22-42-18 56-8-18-28 46 8 2-34 36 20Z" fill="#ffd23f" />
+        <text x="200" y="161" text-anchor="middle">BOOM!</text>
+      </svg>
+    </div>
+
+    <!-- Последние сообщения поверх игры и окно чата. -->
+    <div id="feed" aria-live="polite" hidden></div>
+    <section id="chat" aria-label="Чат" hidden>
+      <ol id="chat-lines"></ol>
+      <p id="chat-note" role="status"></p>
+      <form id="chat-form">
+        <input id="chat-text" type="text" maxlength="80" placeholder="Напиши всем" aria-label="Сообщение" autocomplete="off" enterkeyhint="send" />
+        <button class="primary" type="submit" data-icon="next" aria-label="Отправить"></button>
+      </form>
+    </section>
+
+    <div id="helpers" role="group" aria-label="Помощники" hidden></div>
 
     <div id="level-up" role="status" hidden><b></b><span></span></div>
 

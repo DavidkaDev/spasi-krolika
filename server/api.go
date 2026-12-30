@@ -49,6 +49,10 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/live", a.listen)
 	mux.HandleFunc("POST /api/live/{line}", a.say)
 	mux.HandleFunc("POST /api/buy", a.auth(a.costume(a.store.Buy)))
+	mux.HandleFunc("POST /api/helper", a.auth(a.buyHelper))
+	mux.HandleFunc("POST /api/bans", a.auth(a.bans))
+	mux.HandleFunc("POST /api/deputy", a.auth(a.deputy))
+	mux.HandleFunc("POST /api/ban", a.auth(a.ban))
 	mux.HandleFunc("POST /api/color", a.auth(a.color))
 	mux.HandleFunc("POST /api/costume", a.auth(a.costume(a.store.Wear)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -76,8 +80,14 @@ func (a *API) name(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "Имя: от 2 до 20 букв или цифр")
 		return
 	}
+	if rude(name) {
+		failPin(w, errRude)
+		return
+	}
 	hasPin, err := a.store.HasPin(r.Context(), name)
 	switch {
+	case errors.Is(err, errNoPlayer) && fakeAdmin(name):
+		failPin(w, errFake)
 	case errors.Is(err, errNoPlayer):
 		reply(w, http.StatusOK, map[string]bool{"exists": false})
 	case err != nil:
@@ -121,6 +131,16 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		fail(w, http.StatusBadRequest, "Имя: от 2 до 20 букв или цифр")
 		return
+	}
+	if rude(name) {
+		failPin(w, errRude)
+		return
+	}
+	if fakeAdmin(name) {
+		if _, err := a.store.HasPin(r.Context(), name); errors.Is(err, errNoPlayer) {
+			failPin(w, errFake)
+			return
+		}
 	}
 	if in.Best < 0 || in.Best > maxScore {
 		fail(w, http.StatusBadRequest, "Неверный рекорд")
@@ -173,6 +193,12 @@ func failPin(w http.ResponseWriter, err error) {
 		fail(w, http.StatusBadRequest, "Такой PIN легко угадать, придумай другой")
 	case errors.Is(err, errBadPin):
 		fail(w, http.StatusForbidden, "PIN не подошёл. Попробуй ещё раз или выбери другое имя")
+	case errors.Is(err, errRude):
+		fail(w, http.StatusBadRequest, "Плохие слова в имени нельзя. Придумай другое")
+	case errors.Is(err, errFake):
+		fail(w, http.StatusBadRequest, "Админ в игре уже есть. Придумай другое имя")
+	case errors.Is(err, errBanned):
+		fail(w, http.StatusForbidden, "Этого игрока забанили за плохое поведение")
 	case errors.Is(err, errNoPin):
 		fail(w, http.StatusConflict, "Это имя занято. Если оно твоё, открой игру там, где уже играл, и придумай PIN")
 	case errors.As(err, &locked):

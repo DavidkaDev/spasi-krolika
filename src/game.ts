@@ -1,12 +1,17 @@
 import * as THREE from 'three';
+import type { Role } from './account';
+import { titled } from './label';
 import { Sound } from './audio';
+import { Boom } from './boom';
+import helpers from '../server/helpers.json';
 import { CFG, levelOf } from './config';
 import { skyOf } from './models';
-import { Online, type Failure, type Over, type Spawn, type Tick, type View } from './online';
+import { Online, type ChatLine, type Failure, type HelperId, type Over, type Spawn, type Tick, type View } from './online';
 import { Others } from './others';
 import { Particles } from './particles';
 import { Rabbit, STEP, type Direction } from './rabbit';
 import { Snow } from './snow';
+import { groundAt, groundY, isSlopeTop, terrain } from './terrain';
 import { World } from './world';
 
 export type State = 'menu' | 'joining' | 'playing' | 'crashed' | 'offer' | 'ad' | 'over' | 'watching';
@@ -21,9 +26,14 @@ export interface Snapshot {
   secondsLeft: number;
   /** Есть соединение с общим миром. */
   online: boolean;
+  shield: number;
+  /** Машины сейчас не задевают кролика. */
+  ghost: boolean;
+  /** Помощник, которого ждём от сервера. */
+  asked: HelperId | null;
   players: number;
   /** За кем смотрит зритель; null: никто не бежит. */
-  watched: { name: string; score: number } | null;
+  watched: { name: string; score: number; best: number } | null;
   /** Почему закончилась игра или не вышло войти в общий мир. */
   reason: Failure | 'idle' | null;
 }
@@ -38,6 +48,15 @@ export class Game {
   onSaved: () => void = () => {};
   /** Кролика сбили, и сразу начинается новый забег. */
   onRestart: (score: number, isRecord: boolean) => void = () => {};
+  /** Кролика сбила машина. */
+  onCrash: () => void = () => {};
+  /** Помощник включился: в аккаунте стало меньше предметов или морковок. */
+  onChat: (lines: ChatLine[]) => void = () => {};
+  onUnchat: (ids: number[]) => void = () => {};
+  onSlow: (text: string) => void = () => {};
+  onHelped: () => void = () => {};
+  /** Короткое сообщение игроку: щит помог или помощник не сработал. */
+  onNews: (title: string, text: string) => void = () => {};
   /** Кролик прошёл большую дорогу и попал на новый уровень. */
   onLevel: (level: number) => void = () => {};
 
@@ -50,6 +69,7 @@ export class Game {
   private readonly rabbit = new Rabbit(this.scene);
   private readonly others = new Others(this.scene);
   private readonly particles = new Particles(this.scene);
+  private readonly boom = new Boom(this.scene);
   private readonly snow = new Snow(this.scene);
   /** Земля под рядами: за краем дороги видна трава, а не пустота. */
   private readonly base = new THREE.Mesh(
@@ -71,6 +91,8 @@ export class Game {
   private offerEndsAt = 0;
   private secondsLeft = 0;
   private hornCooldown = 0;
+  private skidHeard = false;
+  private wasGhost = false;
   private last = 0;
   private clock = 0;
   private reason: Snapshot['reason'] = null;
@@ -88,7 +110,23 @@ export class Game {
   /** Сервер подтвердил столкновение. */
   private confirmed = false;
   private pendingOver: Over | null = null;
-  private target = { id: 0, name: '', score: 0 };
+  private target = { id: 0, name: '', score: 0, best: 0 };
+  /** Вошли, только чтобы посмотреть на других. */
+  private onlyWatch = false;
+  private role?: Role;
+
+  /** Щит выдержит столько ударов, а до ghostUntil машины кролика не задевают. */
+  private shield = 0;
+  private ghostUntil = 0;
+  /** Помощник, которого мы попросили у сервера. */
+  private asked: HelperId | null = null;
+  private flying = false;
+  /** Сколько ещё ждём от сервера подтверждения спуска; 0: не ждём. */
+  private slideWait = 0;
+  private readonly bubble = new THREE.Mesh(
+    new THREE.SphereGeometry(1.05, 24, 16),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false }),
+  );
 
   /** Верхний край панели на экране, px: кролик должен быть виден над ней. */
   clearTop = Infinity;
@@ -96,6 +134,8 @@ export class Game {
   private showcase = false;
   /** 0: обычная камера, 1: крупный план кролика в магазине. */
   private closeUp = 0;
+  /** 1: кролик на спуске, камера ниже и сбоку, чтобы горку было видно. */
+  private hill = 0;
   private pixelRatio = Math.min(devicePixelRatio, 2);
   private slowTime = 0;
   private frames = 0;
@@ -127,6 +167,9 @@ export class Game {
     this.base.rotation.x = -Math.PI / 2;
     this.scene.add(this.base);
 
+    this.bubble.visible = false;
+    this.scene.add(this.bubble);
+
     this.world.reset();
     this.focus.z = this.menuShift;
     this.resize();
@@ -150,9 +193,30 @@ export class Game {
     this.setState('joining');
   }
 
-  enterWorld(token: string, name: string) {
+  enterWorld(token: string, name: string, watch = false, role?: Role) {
     this.name = name;
+    this.role = role;
+    this.onlyWatch = watch;
     this.link = new Online(token, {
+      welcome: (slopes) => (terrain.slopes = slopes),
+      helped: ({ item, shield, ghost }) => {
+        this.asked = null;
+        this.shield = shield;
+        this.ghostUntil = Math.max(this.ghostUntil, ghost);
+        this.flying = item === 'wings';
+        this.sound.help();
+        this.particles.burst(this.rabbit.position, 0xffd45c, 16, 5);
+        this.onHelped();
+        this.emit();
+      },
+      noHelp: (text) => {
+        this.asked = null;
+        if (text) this.onNews('Не вышло', text);
+        this.emit();
+      },
+      chat: (lines) => this.onChat(lines),
+      unchat: (ids) => this.onUnchat(ids),
+      slow: (text) => this.onSlow(text),
       spawn: (msg) => this.spawned(msg),
       tick: (msg) => this.tick(msg),
       view: (msg) => this.view(msg),
@@ -164,7 +228,7 @@ export class Game {
       saved: () => this.onSaved(),
       lost: () => this.lost(),
       failed: (reason) => this.failed(reason),
-    });
+    }, watch);
   }
 
   /** Возвращается в меню из общего мира. */
@@ -172,8 +236,13 @@ export class Game {
     this.link?.close();
     this.link = null;
     this.shared = false;
+    terrain.slopes = false;
+    this.flying = false;
+    this.shield = this.ghostUntil = this.slideWait = 0;
+    this.asked = null;
     this.others.clear();
     this.particles.clear();
+    this.boom.clear();
     this.world.reset();
     this.rabbit.reset();
     this.rabbit.setName(null, '');
@@ -201,18 +270,33 @@ export class Game {
     this.queued = null;
     this.shake = 0;
     this.isRecord = false;
+    this.asked = null;
+    this.slideWait = 0;
+    this.shield = msg.shield;
+    this.ghostUntil = msg.ghost;
+    const fly = this.flying && this.state === 'playing';
+    const slide = !fly && Boolean(msg.slide) && this.state === 'playing';
+    this.flying = false;
+    const level = levelOf(this.score);
     this.score = msg.score;
     this.carrots = msg.carrots;
     this.truth = { ack: msg.ack, col: msg.col, row: msg.row };
-    this.world.reset({ rows: msg.rows, center: msg.row });
+    // В пути старая дорога ещё видна: новые ряды только добавляются к ней.
+    if (fly || slide) this.world.add(msg.rows);
+    else this.world.reset({ rows: msg.rows, center: msg.row });
     for (const index of msg.eaten) this.world.hideCarrot(index);
     this.others.clear();
     this.particles.clear();
-    this.rabbit.place(msg.col, msg.row);
-    this.rabbit.setName(this.name, '#ffd45c');
+    this.boom.clear();
+    // Спуск мог начаться раньше ответа сервера: тогда кролик просто бежит дальше.
+    if (fly) this.rabbit.travel('fly', msg.col, msg.row);
+    else if (!slide) this.rabbit.place(msg.col, msg.row);
+    else if (!this.rabbit.travelling || this.rabbit.row !== msg.row) this.rabbit.travel('slide', msg.col, msg.row);
+    this.rabbit.setName(titled(this.name, this.role), '#ffd45c');
     this.rabbit.root.visible = true;
-    this.focus.set(this.rabbit.position.x * 0.6, 0, this.rabbit.position.z);
+    if (!fly && !slide) this.focus.set(this.rabbit.position.x * this.sideways, groundY(msg.row), this.rabbit.position.z);
     this.setState('playing');
+    if ((fly || slide) && levelOf(msg.score) > level) this.levelUp();
   }
 
   /** После забега показывает других игроков: 0 лидера, 1 и -1 следующего и предыдущего. */
@@ -224,20 +308,23 @@ export class Game {
   }
 
   private view(msg: View) {
-    if (this.state !== 'over' && this.state !== 'watching') return;
+    if (this.state !== 'over' && this.state !== 'watching' && !(this.state === 'joining' && this.onlyWatch)) return;
+    this.onlyWatch = this.expectSpawn = false;
+    this.shared = true;
     this.reason = null;
-    this.target = { id: msg.target, name: msg.name, score: msg.score };
+    this.target = { id: msg.target, name: msg.name, score: msg.score, best: msg.best };
     // Кролик мог отступить от своего результата: дорогу строим вокруг него самого.
     const row = msg.rabbits.find((r) => r.id === msg.target)?.row ?? msg.score;
     this.world.reset({ rows: msg.rows, center: row });
     for (const index of msg.eaten) this.world.hideCarrot(index);
     this.others.clear();
     this.particles.clear();
+    this.boom.clear();
     for (const rabbit of msg.rabbits) this.others.apply(rabbit);
     this.rabbit.root.visible = false;
     const at = this.others.get(msg.target)?.position;
     this.setState('watching');
-    this.focus.set((at?.x ?? 0) * 0.6, 0, (at?.z ?? 0) + this.menuShift);
+    this.focus.set((at?.x ?? 0) * this.sideways, groundY(row), (at?.z ?? 0) + this.menuShift);
   }
 
   private follow() {
@@ -246,6 +333,7 @@ export class Game {
     this.world.follow(rabbit.row);
     if (rabbit.row <= this.target.score) return;
     this.target.score = rabbit.row;
+    this.target.best = Math.max(this.target.best, rabbit.row);
     this.emit();
   }
 
@@ -260,6 +348,9 @@ export class Game {
     if (msg.you) {
       this.truth = msg.you;
       this.carrots = msg.you.carrots;
+      // Сервер считает с задержкой: пока действует наша неуязвимость, про щит он может ещё не знать.
+      if (this.clock >= this.ghostUntil) this.shield = msg.you.shield;
+      this.ghostUntil = Math.max(this.ghostUntil, msg.you.ghost);
     }
     if (changed) this.emit();
   }
@@ -292,7 +383,7 @@ export class Game {
   }
 
   private failed(reason: Failure) {
-    if (this.state !== 'over') this.leaveWorld(reason);
+    if (this.state !== 'over' || reason === 'banned') this.leaveWorld(reason);
   }
 
   /** Заканчивает игру по желанию игрока: только после этого показываются итоги. */
@@ -318,8 +409,26 @@ export class Game {
     if (on) this.rabbit.turn(Math.PI * 0.8);
   }
 
+  /** Пишет в общий чат. false: связи нет. */
+  say(text: string) {
+    if (!this.link?.open) return false;
+    this.link.say(text);
+    return true;
+  }
+
+  /** Просит у сервера помощника: из запаса или сразу за морковки. */
+  help(item: HelperId) {
+    if (this.state !== 'playing' || !this.link || this.asked || this.slideWait || this.rabbit.travelling) return;
+    if ((item === 'shield' && this.shield) || (item === 'ghost' && this.clock < this.ghostUntil)) return;
+    this.asked = item;
+    this.queued = null;
+    this.link.use(item);
+    this.emit();
+  }
+
   move(dir: Direction, repeat = false) {
-    if (this.state !== 'playing') return;
+    // Крылья унесут кролика с того места, где он стоит, а на спуске он бежит сам.
+    if (this.state !== 'playing' || this.asked === 'wings' || this.slideWait) return;
     if (this.rabbit.hopping) {
       // Запоминаем одно нажатие, чтобы быстрые прыжки не терялись.
       if (!repeat) this.queued = dir;
@@ -344,10 +453,16 @@ export class Game {
     if (this.showcase) this.rabbit.turn(dt * 0.9);
     const landed = this.rabbit.update(dt);
     this.particles.update(dt);
+    this.boom.update(dt);
+    this.drawBubble();
+    this.hill += ((this.rabbit.sliding ? 1 : 0) - this.hill) * (1 - Math.exp(-dt * 4));
+    if (this.rabbit.skidding) this.particles.burst(this.rabbit.position, 0xffffff, 1, 3.5);
+    if (this.rabbit.skidding && !this.skidHeard) this.sound.skid();
+    this.skidHeard = this.rabbit.skidding;
     this.shake = Math.max(0, this.shake - dt * 2.2);
     this.paintSky(dt);
 
-    if (this.state !== 'watching') this.world.follow(this.rabbit.row);
+    if (this.state !== 'watching') this.world.follow(this.rabbit.travelling ? Math.round(-this.rabbit.position.z / CFG.tile) : this.rabbit.row);
     if (this.state === 'playing') this.play(dt, landed);
     else if (this.state === 'crashed') {
       this.crashTimer -= dt;
@@ -378,8 +493,9 @@ export class Game {
           : undefined;
     if (at) {
       const k = 1 - Math.exp(-dt * 7);
-      this.focus.x += (at.x * 0.6 - this.focus.x) * k;
+      this.focus.x += (at.x * this.sideways - this.focus.x) * k;
       this.focus.z += (at.z + this.menuShift - this.focus.z) * k;
+      this.focus.y += (groundAt(at.z) - this.focus.y) * k;
     }
   }
 
@@ -394,6 +510,11 @@ export class Game {
     this.snow.update(dt, snow && !this.calm.matches, this.focus);
   }
 
+  /** Насколько камера идёт вбок за кроликом. На узком экране почти полностью, иначе у края его не видно. */
+  private get sideways() {
+    return this.camera.aspect < 1 ? 0.92 : 0.6;
+  }
+
   /** В меню камера отъезжает назад, чтобы кролик был виден над панелью. */
   private get menuShift() {
     return this.state === 'menu' ? 4 : this.state === 'watching' ? 2 : 0;
@@ -403,8 +524,22 @@ export class Game {
     const { rabbit, world } = this;
     const { x, z } = rabbit.position;
 
-    const hit = world.hitTest(x, z);
-    if (hit) {
+    if (this.slideWait > 0) {
+      this.slideWait = Math.max(0, this.slideWait - dt);
+      // Сервер не подтвердил спуск: возвращаемся туда, где он видит кролика.
+      if (this.slideWait === 0) rabbit.place(this.truth.col, this.truth.row);
+    }
+    const hit = rabbit.travelling || this.clock < this.ghostUntil ? null : world.hitTest(x, z);
+    if (hit && this.shield) {
+      this.shield--;
+      this.ghostUntil = this.clock + helpers.find((h) => h.id === 'shield')!.seconds;
+      this.sound.shield();
+      this.particles.burst(rabbit.position, 0x6fd3ff, 24, 6);
+      this.onNews('Щит спас!', 'Он сломался, скорее уходи с дороги');
+      this.emit();
+      this.link?.hit(hit.row.velocity);
+    } else if (hit) {
+      this.link?.hit(hit.row.velocity);
       this.crash(hit.row.velocity);
       return;
     }
@@ -421,12 +556,14 @@ export class Game {
         const level = levelOf(rabbit.row);
         const before = levelOf(this.score);
         this.score = rabbit.row;
-        if (level > before) {
-          this.sound.record();
-          this.particles.burst(rabbit.position, 0xffd45c, 30, 7);
-          this.onLevel(level);
-        }
+        if (level > before) this.levelUp();
         this.emit();
+      }
+      if (this.link && isSlopeTop(rabbit.row) && !this.slideWait) {
+        this.slideWait = 4;
+        this.queued = null;
+        rabbit.travel('slide', rabbit.col, Math.ceil(rabbit.row / CFG.levelRows) * CFG.levelRows);
+        return;
       }
       if (this.queued) {
         const dir = this.queued;
@@ -457,10 +594,36 @@ export class Game {
     }
   }
 
+  private levelUp() {
+    this.sound.record();
+    this.particles.burst(this.rabbit.position, 0xffd45c, 30, 7);
+    this.onLevel(levelOf(this.score));
+  }
+
+  /** Пузырь вокруг кролика: голубой щит или фиолетовая невидимка. Перед концом мигает. */
+  private drawBubble() {
+    const left = this.ghostUntil - this.clock;
+    const ghost = left > 0;
+    const on = this.state === 'playing' && (ghost || this.shield > 0);
+    this.bubble.visible = on && (!ghost || left > 1.5 || Math.sin(left * 25) > 0);
+    this.bubble.material.color.setHex(ghost ? 0xb18cff : 0x5cc8ff);
+    const { x, y, z } = this.rabbit.position;
+    this.bubble.position.set(x, y + 0.75, z);
+    if (ghost !== this.wasGhost) {
+      this.wasGhost = ghost;
+      this.emit();
+    }
+  }
+
   private crash(velocity: number) {
+    this.slideWait = this.shield = 0;
     this.rabbit.hit(velocity);
     this.sound.crash();
-    this.particles.burst(this.rabbit.position, 0xffffff, 22, 7);
+    this.particles.burst(this.rabbit.position, 0xffffff, 16, 7);
+    this.particles.burst(this.rabbit.position, 0xff8a1f, 18, 9);
+    this.particles.burst(this.rabbit.position, 0xffd23f, 14, 8);
+    this.boom.start(this.rabbit.position);
+    this.onCrash();
     this.shake = this.calm.matches ? 0 : 1;
     this.crashTimer = 0.9;
     this.confirmed = false;
@@ -542,7 +705,7 @@ export class Game {
 
   snapshot(): Snapshot {
     const { state, score, best, carrots, isRecord, secondsLeft, players, reason } = this;
-    return { state, score, best, carrots, isRecord, secondsLeft, players, reason, online: Boolean(this.link), watched: this.target.id ? this.target : null };
+    return { state, score, best, carrots, isRecord, secondsLeft, players, reason, online: Boolean(this.link), shield: this.shield, ghost: this.clock < this.ghostUntil, asked: this.asked, watched: this.target.id ? this.target : null };
   }
 
   private emit() {
@@ -552,23 +715,25 @@ export class Game {
   render() {
     const f = this.focus;
     const portrait = this.camera.aspect < 1;
-    const far = portrait ? 1.25 : 1;
+    // На телефоне камера ближе: экран маленький.
+    const far = portrait ? 1.1 : window.innerHeight < 520 ? 0.88 : 1;
     const jolt = this.shake ** 2 * 0.5;
     const mix = (a: number, b: number) => a + (b - a) * this.closeUp;
     this.camera.position.set(
-      mix(f.x + 2.5, 0) + (Math.random() - 0.5) * jolt,
-      mix(12 * far, 3.2 * far) + (Math.random() - 0.5) * jolt,
-      mix(f.z + 9.5 * far, 5.6 * far),
+      mix(f.x + 2.5 + this.hill * 10.5, 0) + (Math.random() - 0.5) * jolt,
+      f.y + mix((12 - this.hill * 4.5) * far, 3.2 * far) + (Math.random() - 0.5) * jolt,
+      mix(f.z + (9.5 - this.hill * 7.5) * far, 5.6 * far),
     );
-    this.camera.lookAt(mix(f.x, 0), mix(0, -0.35), mix(f.z - 4.5, 0));
+    this.camera.lookAt(mix(f.x, 0), f.y + mix(0, -0.35), mix(f.z - 4.5 + this.hill * 3, 0));
 
     // Свет едет за игроком шагами в клетку, чтобы тени не дрожали.
     const sx = Math.round(f.x / CFG.tile) * CFG.tile;
     const sz = Math.round(f.z / CFG.tile) * CFG.tile;
-    this.sun.target.position.set(sx, 0, sz - 8);
-    this.sun.position.set(sx - 16, 30, sz + 6);
+    this.sun.target.position.set(sx, f.y, sz - 8);
+    this.sun.position.set(sx - 16, f.y + 30, sz + 6);
 
-    this.base.position.set(f.x, -0.6, f.z);
+    // Впереди за спуском земля ниже: подложка не должна её закрывать.
+    this.base.position.set(f.x, groundAt(f.z - CFG.rowsAhead * CFG.tile) - 0.6, f.z);
 
     this.liftAbovePanel();
     this.renderer.render(this.scene, this.camera);
@@ -579,7 +744,7 @@ export class Game {
     const { innerWidth: w, innerHeight: h } = window;
     const at = (this.state === 'watching' && this.others.get(this.target.id)?.position) || this.rabbit.position;
     this.camera.updateMatrixWorld();
-    this.point.set(at.x, 0, at.z).project(this.camera);
+    this.point.set(at.x, groundAt(at.z), at.z).project(this.camera);
     const feet = ((1 - this.point.y) / 2) * h + this.lift;
     const wanted = this.state === 'menu' || this.state === 'watching';
     const goal = wanted ? Math.max(0, Math.min(h * 0.45, feet + h * 0.035 - this.clearTop)) : 0;

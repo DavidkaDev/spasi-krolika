@@ -66,6 +66,22 @@ export class Sound {
     this.tone('triangle', 1170, 1170, 0.16, 0.35, 0.08);
   }
 
+  /** Помощник включился. */
+  help() {
+    [392, 587, 880].forEach((f, i) => this.tone('triangle', f, f * 1.1, 0.16, 0.3, i * 0.07));
+  }
+
+  /** Щит принял удар. */
+  shield() {
+    this.tone('sine', 900, 300, 0.35, 0.4);
+    this.tone('triangle', 1400, 700, 0.25, 0.2);
+  }
+
+  /** Кролик тормозит лапами по снегу. */
+  skid() {
+    this.noise(0.6, 0.35);
+  }
+
   horn() {
     this.tone('square', 392, 392, 0.28, 0.07);
     this.tone('square', 494, 494, 0.28, 0.07);
@@ -77,15 +93,19 @@ export class Sound {
 
   crash() {
     this.tone('sawtooth', 240, 45, 0.4, 0.35);
+    this.noise(0.35, 0.5);
+  }
+
+  private noise(time: number, volume: number) {
     if (!this.ctx || !this.master) return;
-    const length = Math.floor(this.ctx.sampleRate * 0.35);
+    const length = Math.floor(this.ctx.sampleRate * time);
     const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2;
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.5;
+    gain.gain.value = volume;
     source.connect(gain).connect(this.master);
     source.start();
   }

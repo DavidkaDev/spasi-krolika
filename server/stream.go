@@ -102,7 +102,7 @@ func (a *API) listen(w http.ResponseWriter, r *http.Request) {
 	c := newClient(s, cancel)
 	key := rand.Text()
 	c.send(map[string]string{"k": "line", "id": key})
-	if !a.enter(ctx, c, hello.Token) {
+	if !a.enter(ctx, c, hello) {
 		return
 	}
 	a.lines.add(key, c)

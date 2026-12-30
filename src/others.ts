@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { RabbitView } from './online';
+import { titled } from './label';
 import { Rabbit } from './rabbit';
 
 /** Кролики других игроков. */
@@ -20,7 +21,7 @@ export class Others {
     let rabbit = this.list.get(view.id);
     if (!rabbit) {
       rabbit = new Rabbit(this.scene, false);
-      rabbit.setName(view.name ?? '', '#fff');
+      rabbit.setName(titled(view.name ?? '', view.role), view.role ? '#ff9d8a' : '#fff');
       rabbit.wear(view.costume ?? 'classic');
       if (view.color) rabbit.paint(view.color);
       rabbit.place(view.col, view.row, view.dir);

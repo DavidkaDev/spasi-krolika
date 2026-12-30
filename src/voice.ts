@@ -123,7 +123,8 @@ export class Voice {
   /** Меняется при каждом включении и выключении: ответ на старый запрос микрофона не нужен. */
   private attempt = 0;
 
-  constructor(private sound: Sound) {}
+  /** channel: с кем говорим. voice: общий мир кролика, racevoice: заезд в гонках. */
+  constructor(private sound: Pick<Sound, 'output'>, private channel: 'voice' | 'racevoice' = 'voice') {}
 
   /** Кто говорит сейчас или только что говорил. */
   get talking() {
@@ -267,7 +268,7 @@ export class Voice {
     const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/online`);
     this.socket = socket;
     socket.binaryType = 'arraybuffer';
-    socket.onopen = () => socket.send(JSON.stringify({ k: 'voice', token }));
+    socket.onopen = () => socket.send(JSON.stringify({ k: this.channel, token }));
     socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (socket !== this.socket) return;
       if (typeof data === 'string') {

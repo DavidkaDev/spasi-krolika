@@ -149,7 +149,7 @@ func openPostgres(url string) (*Store, error) {
 	db.SetConnMaxIdleTime(5 * time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err := db.ExecContext(ctx, pgSchema); err != nil {
+	if _, err := db.ExecContext(ctx, pgSchema+helpersSchema+bansSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -161,6 +161,9 @@ var importTables = [][2]string{
 	{"sessions", "token, player_id, created_at"},
 	{"games", "id, player_id, score, carrots, duration_ms, played_at"},
 	{"purchases", "player_id, costume, price, bought_at"},
+	{"helpers", "player_id, item, stock, spent"},
+	{"bans", "player_id, banned_at"},
+	{"deputies", "player_id, since"},
 }
 
 // importSQLite переносит всё одной транзакцией: либо целиком, либо ничего.

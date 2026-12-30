@@ -1,13 +1,16 @@
 import '@fontsource-variable/rubik';
 import './style.css';
-import { Account } from './account';
+import helpers from '../server/helpers.json';
+import { Account, ROLE_NAMES } from './account';
 import { showRewardedAd } from './ads';
 import { drawBoard, goal } from './board';
+import { Chat } from './chat';
 import { CFG, levelOf } from './config';
 import { Game, type Snapshot } from './game';
 import { bindInput } from './input';
+import type { HelperId } from './online';
 import { Shop } from './shop';
-import { $, drawIcons, plural, rows, setButton, word } from './ui';
+import { $, carrots as carrotsText, drawIcons, type Icon, plural, rows, setButton, word } from './ui';
 import { Voice } from './voice';
 
 drawIcons();
@@ -15,8 +18,12 @@ drawIcons();
 const canvas = $<HTMLCanvasElement>('scene');
 const game = new Game(canvas);
 const account = new Account();
-const shop = new Shop(account, game);
+const shop = new Shop(account, game, () => {
+  show('main');
+  openForm('sign', account.name ?? '');
+});
 const voice = new Voice(game.sound);
+const chat = new Chat(account, game);
 
 const muteButton = $<HTMLButtonElement>('mute');
 const micButton = $<HTMLButtonElement>('mic');
@@ -32,14 +39,14 @@ const help = $<HTMLDetailsElement>('help');
 /** Открытая форма: вход по имени или новый PIN для уже вошедшего игрока. */
 let form: 'sign' | 'pin' | null = null;
 /** Игрок нажал «Играть»: после входа сразу начинаем забег. */
-let wantsPlay = false;
+let wantsPlay: 'play' | 'watch' | null = null;
 let sending = false;
 /** Имя подтверждено, вводим PIN: цифры нажимают в самой игре, без клавиатуры телефона. */
 let entering: { name: string; exists: boolean } | null = null;
 let code = '';
 /** На широком экране таблица рекордов стоит сбоку, на узком открывается кнопкой. */
 const wide = matchMedia('(min-width: 1140px)');
-let view: 'main' | 'shop' | 'board' = 'main';
+let view: 'main' | 'shop' | 'board' | 'bans' = 'main';
 let shown: Snapshot = game.snapshot();
 
 /** Подсказка закрывает дорогу впереди, поэтому исчезает ещё на стартовой траве. */
@@ -53,6 +60,7 @@ const REASONS: Record<NonNullable<Snapshot['reason']>, string> = {
   denied: 'Нужно снова войти.',
   full: 'Сейчас нет свободных мест. Попробуй чуть позже.',
   replaced: 'Игра продолжилась в другой вкладке.',
+  banned: 'Тебя забанили за плохое поведение.',
   idle: 'Кролик слишком долго стоял на месте.',
 };
 
@@ -63,7 +71,6 @@ function draw() {
   const joining = state === 'joining';
   const watching = state === 'watching';
   const formOpen = asking();
-  const known = Boolean(account.name);
   const boardOnly = view === 'board' && !wide.matches;
 
   // До игры слева сверху все морковки игрока, во время забега собранные в нём.
@@ -76,7 +83,9 @@ function draw() {
   $('players').hidden = !online || state === 'over';
   $('players').textContent = `Онлайн: ${players}`;
 
-  $('logo').hidden = state !== 'menu' || formOpen;
+  // Название видно и в меню, и в окошке входа.
+  $('logo').hidden = state !== 'menu' && !formOpen;
+  $('logo').classList.toggle('small', formOpen);
   $('thanks').textContent = account.name ? `Спасибо за игру, ${account.name}!` : 'Спасибо за игру!';
   quitButton.hidden = state !== 'playing' && state !== 'crashed' && !offering;
   $('pad').hidden = state !== 'playing';
@@ -84,18 +93,20 @@ function draw() {
 
   // Новый забег начинается за доли секунды: окно ожидания нужно, только если связь медленная.
   $('panel').classList.toggle('late', joining && online);
-  $('panel').hidden = !(resting || joining || offering) || view === 'shop' || boardOnly;
+  $('panel').hidden = !(resting || joining || offering) || view === 'shop' || view === 'bans' || boardOnly;
   $('shop').hidden = view !== 'shop';
-  $('board').hidden = !resting || view === 'shop' || !(wide.matches || boardOnly);
+  $('bans').hidden = view !== 'bans';
+  $('board').hidden = !resting || view === 'shop' || view === 'bans' || !(wide.matches || boardOnly);
   $('board-close').hidden = wide.matches;
   $('watch-bar').hidden = !watching;
   $('watch-prev').hidden = $('watch-next').hidden = !watched;
   $('watch-name').textContent = watched?.name ?? 'Сейчас никто не бежит';
-  $('watch-score').textContent = watched ? rows(watched.score) : 'Можно начать первым';
+  $('watch-score').textContent = watched ? `Сейчас: ${watched.score}. Рекорд: ${rows(watched.best)}` : 'Можно начать первым';
 
-  $('shop-open').hidden = !resting || formOpen || !known || online;
+  $('shop-open').hidden = !resting || formOpen || online;
+  $('bans-open').hidden = !resting || formOpen || !account.player?.role;
   $('board-open').hidden = !resting || formOpen || wide.matches;
-  $('watch').hidden = state !== 'over' || formOpen;
+  $('watch').hidden = !resting || formOpen;
   $('to-menu').hidden = !joining && state !== 'over';
   if (joining) setButton($('to-menu'), 'close', 'Отмена');
   else setButton($('to-menu'), 'home', 'В меню');
@@ -161,11 +172,45 @@ function draw() {
 
   drawAccount(state !== 'menu' || formOpen);
   drawBoard(account);
+  drawHelpers();
+  chat.setOnline(shown.online);
   if (view === 'shop') shop.draw();
   game.sound.setQuiet(state === 'crashed' || offering || state === 'ad' || state === 'over' || voice.talking.length > 0);
   drawVoice();
   fit();
 }
+
+/** Помощники во время игры: число про запас или цена в морковках. */
+function drawHelpers() {
+  $('helpers').hidden = shown.state !== 'playing';
+  const { player } = account;
+  for (const { id, name, price, text } of helpers) {
+    const button = $<HTMLButtonElement>(`helper-${id}`);
+    const stock = player?.helpers?.[id] ?? 0;
+    const active = (id === 'shield' && shown.shield > 0) || (id === 'ghost' && shown.ghost);
+    button.disabled = active || shown.asked !== null || (!stock && (player?.balance ?? 0) < price);
+    button.classList.toggle('on', active);
+    const badge = button.querySelector('b')!;
+    badge.textContent = stock ? `×${stock}` : String(price);
+    badge.classList.toggle('price', !stock);
+    button.title = `${name}: ${text}`;
+    button.setAttribute('aria-label', `${name}. ${text}. ${stock ? `Есть ${stock}` : `Цена: ${carrotsText(price)}`}`);
+  }
+}
+for (const { id, name } of helpers) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = `helper-${id}`;
+  setButton(button, id as Icon, name);
+  button.append(document.createElement('b'));
+  button.addEventListener('click', () => {
+    game.help(id as HelperId);
+    button.blur();
+  });
+  $('helpers').append(button);
+}
+game.onHelped = () => void account.sync();
+game.onNews = (title, text) => banner(title, text);
 
 /** Кнопка микрофона и имена тех, кого слышно. Нажатие на имя выключает этого игрока. */
 function drawVoice() {
@@ -208,14 +253,14 @@ async function toggleMic() {
 
 /** Кролик занимает место, которое осталось над панелью. */
 function fit() {
-  const panel = ['panel', 'shop', 'board', 'watch-bar']
+  const panel = ['panel', 'shop', 'bans', 'board', 'watch-bar']
     .filter((id) => !(id === 'board' && wide.matches))
     .map((id) => $(id).getBoundingClientRect())
     .find((box) => box.height > 0);
   game.clearTop = panel?.top ?? Infinity;
 }
 const panels = new ResizeObserver(fit);
-for (const id of ['panel', 'shop', 'board', 'watch-bar']) panels.observe($(id));
+for (const id of ['panel', 'shop', 'bans', 'board', 'watch-bar']) panels.observe($(id));
 window.addEventListener('resize', fit);
 
 function drawAccount(hidden: boolean) {
@@ -224,6 +269,8 @@ function drawAccount(hidden: boolean) {
   if (!name) return;
   const locked = status === 'locked';
   $('player').textContent = player?.name ?? name;
+  $('role').hidden = !player?.role;
+  if (player?.role) $('role').textContent = ROLE_NAMES[player.role];
   // Соединение открыто от имени этого игрока: сменить его можно в меню.
   $('switch').hidden = shown.online;
   setButton($('switch'), locked ? 'user' : 'swap', locked ? 'Войти' : 'Другой игрок');
@@ -285,6 +332,16 @@ voice.onChange = () => draw();
 let news: [string, string] | null = null;
 game.onRestart = (score, isRecord) => {
   news = [isRecord ? 'Новый рекорд!' : 'Ещё раз!', `Пройдено: ${rows(score)}`];
+};
+let boomTimer = 0;
+game.onCrash = () => {
+  const box = $('boom');
+  // Скрываем и показываем заново, чтобы надпись выскочила и в следующий раз.
+  box.hidden = true;
+  void box.offsetWidth;
+  box.hidden = false;
+  clearTimeout(boomTimer);
+  boomTimer = window.setTimeout(() => (box.hidden = true), 1100);
 };
 game.onLevel = (level) =>
   banner(`Уровень ${level}!`, level === 2 ? 'Теперь возрождайся сколько угодно' : 'Машины едут быстрее');
@@ -414,9 +471,9 @@ async function sendCode() {
     return draw();
   }
   const join = wantsPlay;
-  wantsPlay = false;
+  wantsPlay = null;
   closeForm();
-  if (join) void play();
+  if (join) void play(join === 'watch');
 }
 
 for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back']) {
@@ -450,7 +507,7 @@ $('cancel').addEventListener('click', () => {
     draw();
     return nameInput.focus({ preventScroll: true });
   }
-  wantsPlay = false;
+  wantsPlay = null;
   closeForm();
 });
 
@@ -458,6 +515,89 @@ $('cancel').addEventListener('click', () => {
 
 $('shop-open').addEventListener('click', () => show('shop'));
 $('shop-close').addEventListener('click', () => show('main'));
+// ---------- Баны ----------
+
+const banName = $<HTMLInputElement>('ban-name');
+
+/** Строка с именем и кнопкой; без текста кнопки только имя. */
+function person(name: string, text: string, act: () => void) {
+  const item = document.createElement('li');
+  const label = document.createElement('span');
+  label.textContent = name;
+  item.append(label);
+  if (text) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'link';
+    button.textContent = text;
+    button.addEventListener('click', act);
+    item.append(button);
+  }
+  return item;
+}
+
+async function drawBans(name?: string, on = true, act: 'ban' | 'deputy' = 'ban') {
+  const answer = await (act === 'deputy' ? account.deputy(name!, on) : account.bans(name, on));
+  if ('error' in answer) {
+    $('ban-message').textContent = answer.error;
+    return;
+  }
+  const done = act === 'deputy' ? (on ? 'Теперь заместитель' : 'Больше не заместитель') : on ? 'Забанен' : 'Прощён';
+  $('ban-message').textContent = name ? `${done}: ${name}` : answer.names.length ? '' : 'Пока никто не забанен.';
+  // Назначает и снимает заместителей только админ.
+  const boss = account.player?.role === 'admin';
+  $('make-deputy').hidden = !boss;
+  $('deputies-title').hidden = $('deputies').hidden = !answer.deputies.length;
+  $('banned-title').hidden = !answer.names.length;
+  $('deputies').replaceChildren(...answer.deputies.map((deputy) => person(deputy, boss ? 'Снять' : '', () => void drawBans(deputy, false, 'deputy'))));
+  if (name) void account.loadBoard();
+  if (name && on) banName.value = '';
+  $('banned').replaceChildren(
+    ...answer.names.map((banned) => person(banned, 'Разбанить', () => void drawBans(banned, false))),
+  );
+}
+
+let banAsked = 0;
+banName.addEventListener('input', async () => {
+  const id = ++banAsked;
+  const text = banName.value.trim();
+  const names = text ? await account.suggest(text) : [];
+  if (id !== banAsked) return;
+  $('ban-names').hidden = !names.length;
+  $('ban-names').replaceChildren(
+    ...names.map((name) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      setButton(button, 'user', name);
+      button.addEventListener('click', () => {
+        banName.value = name;
+        $('ban-names').hidden = true;
+      });
+      return button;
+    }),
+  );
+});
+$('ban-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  banAsked++;
+  $('ban-names').hidden = true;
+  const name = Account.cleanName(banName.value);
+  if (name) void drawBans(name);
+});
+$('make-deputy').addEventListener('click', () => {
+  banAsked++;
+  $('ban-names').hidden = true;
+  const name = Account.cleanName(banName.value);
+  if (name) void drawBans(name, true, 'deputy');
+});
+$('bans-open').addEventListener('click', () => {
+  $('ban-message').textContent = '';
+  show('bans');
+  void drawBans();
+});
+$('bans-close').addEventListener('click', () => show('main'));
+
 $('board-open').addEventListener('click', () => {
   show('board');
   void account.loadBoard();
@@ -476,21 +616,27 @@ window.addEventListener('pagehide', () => {
   if (game.state !== 'playing') game.quit();
 });
 
-async function play() {
+/** На телефоне игра занимает весь экран, без строки адреса. Айфон этого не умеет и просто играет дальше. */
+function fillScreen() {
+  if (!matchMedia('(pointer: coarse)').matches || document.fullscreenElement) return;
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+}
+
+async function play(watch = false) {
   if (account.name) {
     game.prepareWorld();
     const token = await account.token();
     // Пока шёл вход, игрок мог нажать «Отмена».
     if (game.state !== 'joining' || game.snapshot().online) return;
-    if (token) return game.enterWorld(token, account.name);
+    if (token) return game.enterWorld(token, account.name, watch, account.player?.role);
     game.leaveWorld();
   }
-  wantsPlay = true;
+  wantsPlay = watch ? 'watch' : 'play';
   openForm('sign', account.name ?? '');
 }
 $('to-menu').addEventListener('click', () => game.leaveWorld());
 
-$('watch').addEventListener('click', () => game.watch(0));
+$('watch').addEventListener('click', () => (game.state === 'menu' ? void play(true) : game.watch(0)));
 $('watch-prev').addEventListener('click', () => game.watch(-1));
 $('watch-next').addEventListener('click', () => game.watch(1));
 $('watch-play').addEventListener('click', () => game.again());
@@ -498,6 +644,7 @@ $('watch-menu').addEventListener('click', () => game.leaveWorld());
 
 function confirm() {
   if (asking() || view !== 'main') return;
+  fillScreen();
   if (game.state === 'menu') void play();
   else game.again();
   action.blur();
@@ -547,6 +694,8 @@ bindInput(canvas, $('pad'), {
   },
   mute,
   mic: () => void toggleMic(),
+  chat: () => chat.toggle(true),
+  helper: (i) => game.help(helpers[i].id as HelperId),
   isPlaying: () => game.state === 'playing',
 });
 

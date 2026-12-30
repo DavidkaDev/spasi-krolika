@@ -1,8 +1,18 @@
 [
   { "id": "classic", "name": "Красный шарф", "price": 0 },
   { "id": "cap", "name": "Кепка", "price": 10 },
+  { "id": "chef", "name": "Повар", "price": 15 },
+  { "id": "cowboy", "name": "Ковбой", "price": 20 },
   { "id": "builder", "name": "Строитель", "price": 25 },
+  { "id": "bee", "name": "Пчела", "price": 30 },
+  { "id": "santa", "name": "Дед Мороз", "price": 40 },
+  { "id": "pirate", "name": "Пират", "price": 45 },
   { "id": "hero", "name": "Супергерой", "price": 50 },
+  { "id": "ninja", "name": "Ниндзя", "price": 60 },
+  { "id": "dino", "name": "Динозавр", "price": 70 },
   { "id": "astronaut", "name": "Космонавт", "price": 80 },
-  { "id": "king", "name": "Король", "price": 120 }
+  { "id": "wizard", "name": "Волшебник", "price": 90 },
+  { "id": "robot", "name": "Робот", "price": 100 },
+  { "id": "king", "name": "Король", "price": 120 },
+  { "id": "angel", "name": "Ангел", "price": 140 }
 ]

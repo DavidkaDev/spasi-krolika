@@ -14,7 +14,7 @@ const (
 	tickEvery = 50 * time.Millisecond
 	// Сервер считает прыжки с этой задержкой: за неё успевают дойти нажатия по сети,
 	// и столкновение засчитывается там же, где его видел игрок.
-	netDelay = 0.2
+	netDelay = 0.35
 	simStep  = 1.0 / 60
 
 	rowsAhead  = 26
@@ -61,8 +61,11 @@ type runner struct {
 	name     string
 	costume  string
 	color    string
-	conn     peer
-	state    runnerState
+	role     string
+	// best: рекорд игрока до этого забега.
+	best  int
+	conn  peer
+	state runnerState
 
 	col, row, score, carrots int
 	lastCarrot               int
@@ -77,7 +80,18 @@ type runner struct {
 	// received: номер последнего принятого прыжка, ack: последнего выполненного.
 	received    int
 	hitVelocity float64
-	revives     int
+	// hitAt: когда кролика сбили на экране игрока; 0: не сбивали. hitBy: скорость той машины.
+	hitAt, hitBy float64
+	revives      int
+	// shield выдержит один удар, до ghostUntil машины кролика не задевают.
+	shield int
+	// helped: на каком уровне помощник сработал в последний раз.
+	helped     map[string]int
+	ghostUntil float64
+	// slid: кролик только что сбежал по спуску, игра должна это показать.
+	slid bool
+	// Сколько сообщений в чат ещё можно написать подряд.
+	chatAllowance, chatAt float64
 
 	// changed: в этом тике другим нужно показать новое состояние.
 	changed, tell bool
@@ -106,6 +120,8 @@ type World struct {
 	save    func(playerID int64, g Game) error
 	saves   sync.WaitGroup
 	closed  bool
+	chatLog []chatLine
+	chatID  int
 }
 
 func newWorld(seed uint64, save func(int64, Game) error) *World {
@@ -150,6 +166,8 @@ func (w *World) close() {
 type welcomeMsg struct {
 	K   string  `json:"k"`
 	Now float64 `json:"now"`
+	// Slopes: между уровнями есть спуски.
+	Slopes bool `json:"slopes"`
 }
 
 type spawnMsg struct {
@@ -162,12 +180,16 @@ type spawnMsg struct {
 	Carrots int     `json:"carrots"`
 	Rows    []*Row  `json:"rows"`
 	// Eaten: ряды, где морковки сейчас нет.
-	Eaten []int `json:"eaten"`
+	Eaten  []int   `json:"eaten"`
+	Shield int     `json:"shield"`
+	Ghost  float64 `json:"ghost"`
+	Slide  bool    `json:"slide,omitempty"`
 }
 
 type rabbitView struct {
 	ID      int     `json:"id"`
 	Name    string  `json:"name,omitempty"`
+	Role    string  `json:"role,omitempty"`
 	Costume string  `json:"costume,omitempty"`
 	Color   string  `json:"color,omitempty"`
 	Col     int     `json:"col"`
@@ -183,16 +205,19 @@ type viewMsg struct {
 	Target  int          `json:"target"`
 	Name    string       `json:"name"`
 	Score   int          `json:"score"`
+	Best    int          `json:"best"`
 	Rabbits []rabbitView `json:"rabbits"`
 	Rows    []*Row       `json:"rows"`
 	Eaten   []int        `json:"eaten"`
 }
 
 type youView struct {
-	Ack     int `json:"ack"`
-	Col     int `json:"col"`
-	Row     int `json:"row"`
-	Carrots int `json:"carrots"`
+	Ack     int     `json:"ack"`
+	Col     int     `json:"col"`
+	Row     int     `json:"row"`
+	Carrots int     `json:"carrots"`
+	Shield  int     `json:"shield"`
+	Ghost   float64 `json:"ghost"`
 }
 
 type tickMsg struct {
@@ -228,6 +253,11 @@ type plainMsg struct {
 
 // join вводит игрока в мир. Если его кролик ещё там (пропала связь), игра продолжается.
 func (w *World) join(playerID int64, name, costume, color string, conn peer) bool {
+	return w.enter(playerID, &Player{Name: name, Costume: costume, Color: color}, conn, false)
+}
+
+// enter вводит игрока в мир; watching: он пришёл только посмотреть на других.
+func (w *World) enter(playerID int64, p *Player, conn peer, watching bool) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -243,14 +273,21 @@ func (w *World) join(playerID int64, name, costume, color string, conn peer) boo
 	} else if r.conn != nil {
 		r.conn.drop("replaced")
 	}
-	r.conn, r.name, r.costume, r.color, r.lostAt = conn, name, costume, color, 0
-	conn.send(welcomeMsg{"welcome", w.now})
-	if r.state == alive {
+	r.conn, r.name, r.costume, r.color, r.lostAt = conn, p.Name, p.Costume, p.Color, 0
+	r.role = p.Role
+	r.best = max(r.best, p.Best)
+	conn.send(welcomeMsg{"welcome", w.now, w.road.slopes})
+	w.sendChat(conn)
+	if r.state == alive && !watching {
 		r.queue = nil
 		w.sendSpawn(r)
 		return true
 	}
 	w.finish(r, "")
+	if watching {
+		w.watch(r, 0)
+		return true
+	}
 	w.spawn(r)
 	return true
 }
@@ -295,6 +332,28 @@ func (w *World) hop(r *runner, h hop) {
 	r.movedAt = w.now
 }
 
+// ban убирает игрока из мира прямо сейчас.
+func (w *World) ban(playerID int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if r := w.runners[playerID]; r != nil {
+		w.finish(r, "")
+		if r.conn != nil {
+			r.conn.drop("banned")
+		}
+	}
+	w.unchat(playerID)
+}
+
+// hit: игра увидела столкновение. Ей можно верить: выдумывать его игроку невыгодно.
+func (w *World) hit(r *runner, velocity, t float64) {
+	if r.state != alive || r.hitAt > 0 || math.IsNaN(t) || math.IsNaN(velocity) || velocity == 0 {
+		return
+	}
+	r.hitBy = max(-20, min(20, velocity))
+	r.hitAt = max(r.simT, min(t, w.now+2*tickEvery.Seconds()))
+}
+
 func (w *World) again(r *runner) {
 	if r.state == out {
 		w.spawn(r)
@@ -317,6 +376,7 @@ func (w *World) revive(r *runner) {
 		return
 	}
 	r.revives++
+	r.shield, r.ghostUntil = 0, 0
 	col, row := w.road.safeSpot(r.col, r.row)
 	w.place(r, col, row)
 	w.sendSpawn(r)
@@ -329,6 +389,8 @@ func (w *World) spawn(r *runner) {
 	r.id = w.nextID
 	r.score, r.carrots, r.revives, r.ack = 0, 0, 0, 0
 	r.lastCarrot = 0
+	r.shield, r.ghostUntil, r.slid = 0, 0, false
+	r.helped = nil
 	r.startedAt = w.now
 	r.watching, r.target = false, nil
 	// Новички появляются рядом, а не друг в друге.
@@ -341,7 +403,7 @@ func (w *World) place(r *runner, col, row int) {
 	r.col, r.row, r.dir = col, row, "up"
 	r.hopping, r.queue = false, nil
 	r.simT, r.freeAt, r.movedAt = w.now, w.now, w.now
-	r.hitVelocity = 0
+	r.hitVelocity, r.hitAt = 0, 0
 	r.changed = true
 }
 
@@ -351,7 +413,9 @@ func (w *World) sendSpawn(r *runner) {
 	r.conn.send(spawnMsg{
 		K: "spawn", Now: w.now, Ack: r.ack, Col: r.col, Row: r.row,
 		Score: r.score, Carrots: r.carrots, Rows: rows, Eaten: eaten,
+		Shield: r.shield, Ghost: r.ghostUntil, Slide: r.slid,
 	})
+	r.slid = false
 }
 
 // focus: ряд, вокруг которого игрок видит мир, и самый дальний пройденный ряд.
@@ -406,7 +470,7 @@ func (w *World) watch(r *runner, step int) {
 	if len(list) > 0 {
 		t := list[next]
 		r.target, r.targetID = t, t.id
-		msg.Target, msg.Name, msg.Score = t.id, t.name, t.score
+		msg.Target, msg.Name, msg.Score, msg.Best = t.id, t.name, t.score, max(t.best, t.score)
 		msg.Rabbits = append(msg.Rabbits, t.introduce())
 	}
 	msg.Rows, msg.Eaten = w.window(r)
@@ -444,6 +508,7 @@ func (w *World) finish(r *runner, reason string) {
 		return
 	}
 	r.state = out
+	r.best = max(r.best, r.score)
 	r.queue = nil
 	conn := r.conn
 	if conn != nil {
@@ -487,6 +552,9 @@ func (w *World) advance(r *runner, until float64) {
 			r.freeAt = r.hopStart + cfg.HopTime
 			r.hopping = false
 			w.land(r)
+			if r.slid && r.conn != nil {
+				w.sendSpawn(r)
+			}
 		}
 		if !r.hopping && len(r.queue) > 0 && r.queue[0].t <= t {
 			w.begin(r, r.queue[0])
@@ -494,8 +562,13 @@ func (w *World) advance(r *runner, until float64) {
 		}
 		r.simT = t
 		x, z := r.at(t)
-		if v, ok := w.road.hit(x, z, t); ok {
+		if v, ok := w.road.hit(x, z, t); ok && !r.protected(t) {
 			w.crash(r, v)
+		} else if r.hitAt > 0 && t >= r.hitAt {
+			r.hitAt = 0
+			if !r.protected(t) {
+				w.crash(r, r.hitBy)
+			}
 		}
 	}
 }
@@ -514,6 +587,13 @@ func (w *World) begin(r *runner, h hop) {
 }
 
 func (w *World) land(r *runner) {
+	// С вершины спуска кролик сам сбегает на новый уровень.
+	if end, ok := w.road.slopeEnd(r.row); ok && r.dir == "up" {
+		w.road.ensure(end + 1)
+		r.ack = max(r.ack, r.received)
+		w.place(r, r.col, end)
+		r.slid = true
+	}
 	r.score = max(r.score, r.row)
 	row := w.road.rows[r.row]
 	if row.Carrot != nil && *row.Carrot == r.col && !w.hidden(r, row) {
@@ -621,7 +701,7 @@ func (w *World) update(r *runner, online int, eaten, grown []int) {
 	}
 	if r.state != out || r.watching {
 		if r.tell {
-			msg.You = &youView{r.ack, r.col, r.row, r.carrots}
+			msg.You = &youView{r.ack, r.col, r.row, r.carrots, r.shield, r.ghostUntil}
 		}
 		row, far := r.focus()
 		add := func(from, to int) {
@@ -686,7 +766,7 @@ func (w *World) neighbours(r *runner, msg *tickMsg) {
 // introduce: первая встреча, вместе с именем и видом.
 func (r *runner) introduce() rabbitView {
 	v := r.view()
-	v.Name, v.Costume, v.Color = r.name, r.costume, r.color
+	v.Name, v.Role, v.Costume, v.Color = r.name, r.role, r.costume, r.color
 	return v
 }
 

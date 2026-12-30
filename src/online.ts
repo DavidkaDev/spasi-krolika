@@ -1,3 +1,4 @@
+import type { Role } from './account';
 import type { Direction } from './rabbit';
 import type { RowSpec } from './road';
 import { Stream } from './stream';
@@ -10,12 +11,19 @@ export interface Spawn {
   carrots: number;
   rows: RowSpec[];
   eaten: number[];
+  /** Сколько ударов ещё выдержит щит. */
+  shield: number;
+  /** До какого времени машины не задевают кролика. */
+  ghost: number;
+  /** Кролик сбежал сюда по спуску. */
+  slide?: boolean;
 }
 
 /** Другой кролик. Имя и костюм приходят только при первой встрече. */
 export interface RabbitView {
   id: number;
   name?: string;
+  role?: Role;
   costume?: string;
   color?: string;
   col: number;
@@ -27,7 +35,7 @@ export interface RabbitView {
 
 export interface Tick {
   online: number;
-  you?: { ack: number; col: number; row: number; carrots: number };
+  you?: { ack: number; col: number; row: number; carrots: number; shield: number; ghost: number };
   rabbits?: RabbitView[];
   gone?: number[];
   rows?: RowSpec[];
@@ -40,6 +48,8 @@ export interface View {
   target: number;
   name: string;
   score: number;
+  /** Рекорд этого игрока. */
+  best: number;
   rabbits: RabbitView[];
   rows: RowSpec[];
   eaten: number[];
@@ -51,9 +61,34 @@ export interface Over {
   reason: string;
 }
 
-export type Failure = 'offline' | 'denied' | 'full' | 'replaced';
+export type HelperId = 'shield' | 'ghost' | 'wings';
+
+export interface Helped {
+  item: HelperId;
+  shield: number;
+  ghost: number;
+}
+
+export type Failure = 'offline' | 'denied' | 'full' | 'replaced' | 'banned';
+
+export interface ChatLine {
+  id: number;
+  name: string;
+  role?: Role;
+  text: string;
+}
 
 export interface OnlineEvents {
+  chat(lines: ChatLine[]): void;
+  /** Сообщения забаненного пропадают. */
+  unchat(ids: number[]): void;
+  /** Игрок пишет слишком часто. */
+  slow(text: string): void;
+  /** Соединились; slopes: между уровнями есть спуски. */
+  welcome(slopes: boolean): void;
+  helped(msg: Helped): void;
+  /** Помощник не сработал; text может быть пустым. */
+  noHelp(text: string): void;
   spawn(msg: Spawn): void;
   tick(msg: Tick): void;
   view(msg: View): void;
@@ -67,7 +102,12 @@ export interface OnlineEvents {
 }
 
 type Inbound =
-  | { k: 'welcome'; now: number }
+  | { k: 'welcome'; now: number; slopes: boolean }
+  | ({ k: 'helped' } & Helped)
+  | { k: 'nohelp'; text: string }
+  | { k: 'chat'; lines: ChatLine[] }
+  | { k: 'unchat'; ids: number[] }
+  | { k: 'slow'; text: string }
   | { k: 'pong'; c: number; now: number }
   | ({ k: 'spawn'; now: number } & Spawn)
   | ({ k: 'view'; now: number } & View)
@@ -101,7 +141,7 @@ export class Online {
   private samples: { trip: number; offset: number }[] = [];
   private slewedAt = 0;
 
-  constructor(private token: string, private on: OnlineEvents) {
+  constructor(private token: string, private on: OnlineEvents, private watching = false) {
     this.connect();
   }
 
@@ -122,6 +162,19 @@ export class Online {
 
   hop(dir: Direction) {
     this.send({ k: 'hop', n: ++this.hops, dir, t: this.now() });
+  }
+
+  use(item: HelperId) {
+    this.send({ k: 'use', item });
+  }
+
+  /** Машина коснулась кролика на экране игрока. */
+  hit(velocity: number) {
+    this.send({ k: 'hit', v: velocity, t: this.now() });
+  }
+
+  say(text: string) {
+    this.send({ k: 'chat', text });
   }
 
   watchAd() {
@@ -146,6 +199,7 @@ export class Online {
 
   /** Новый забег. Если связь за это время закрылась, подключается заново. */
   again() {
+    this.watching = false;
     if (this.open) this.send({ k: 'spawn' });
     else {
       this.attempts = 0;
@@ -177,7 +231,7 @@ export class Online {
 
     socket.onopen = () => {
       opened = true;
-      this.send({ k: 'hello', token: this.token });
+      this.send({ k: 'hello', token: this.token, watch: this.watching });
       // Первые замеры часов идут часто, потом хватает редких.
       let n = 0;
       const ping = () => this.send({ k: 'ping', c: seconds() });
@@ -196,7 +250,7 @@ export class Online {
     };
     socket.onclose = (e: { code: number; reason: string }) => {
       if (!plain && !opened && socket === this.socket && !this.closed) this.connect(true);
-      else this.lose(socket, CLOSED[e.code], e.reason);
+      else this.lose(socket, e.reason === 'banned' ? 'banned' : CLOSED[e.code], e.reason);
     };
   }
 
@@ -227,6 +281,22 @@ export class Online {
         this.attempts = 0;
         this.offset = this.target = msg.now - seconds();
         this.slewedAt = seconds();
+        this.on.welcome(msg.slopes);
+        break;
+      case 'helped':
+        this.on.helped(msg);
+        break;
+      case 'nohelp':
+        this.on.noHelp(msg.text);
+        break;
+      case 'chat':
+        this.on.chat(msg.lines);
+        break;
+      case 'unchat':
+        this.on.unchat(msg.ids);
+        break;
+      case 'slow':
+        this.on.slow(msg.text);
         break;
       case 'pong': {
         const local = seconds();

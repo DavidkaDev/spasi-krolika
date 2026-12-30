@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const boardSize = 10
+const boardSize = 30
 
 type BoardRow struct {
 	Place int    `json:"place"`
@@ -36,7 +36,7 @@ func (s *Store) Board(ctx context.Context, playerID int64) (*Board, error) {
 	b := &Board{Top: []BoardRow{}}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT rank() OVER (ORDER BY best DESC), name, best, id = ? FROM players
-		WHERE best > 0 ORDER BY best DESC, id LIMIT ?`, playerID, boardSize)
+		WHERE best > 0 AND id NOT IN (SELECT player_id FROM bans) ORDER BY best DESC, id LIMIT ?`, playerID, boardSize)
 	if err != nil {
 		return nil, err
 	}

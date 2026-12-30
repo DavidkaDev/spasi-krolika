@@ -86,6 +86,15 @@ func (h *voiceHub) leave(l *listener) {
 	}
 }
 
+// kick закрывает звук игрока: он ушёл из заезда или сменил имя.
+func (h *voiceHub) kick(player int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if l := h.all[player]; l != nil {
+		l.cancel()
+	}
+}
+
 // speak рассылает кусочек звука всем остальным.
 func (h *voiceHub) speak(from *listener, frame []byte, now time.Time) {
 	h.mu.Lock()
@@ -156,8 +165,13 @@ func (a *API) voice(ctx context.Context, cancel context.CancelFunc, ws *websocke
 		log.Printf("voice: %v", err)
 		return
 	}
-	l := a.voices.join(id, player.Name, cancel)
-	defer a.voices.leave(l)
+	a.voices.serve(ctx, cancel, ws, id, player.Name)
+}
+
+// serve передаёт звук одного игрока остальным в этом чате, пока соединение живо.
+func (h *voiceHub) serve(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, id int64, name string) {
+	l := h.join(id, name, cancel)
+	defer h.leave(l)
 
 	go socket{ws}.ping(ctx, cancel)
 	go func() {
@@ -185,6 +199,6 @@ func (a *API) voice(ctx context.Context, cancel context.CancelFunc, ws *websocke
 			_ = ws.Close(websocket.StatusPolicyViolation, "bad frame")
 			return
 		}
-		a.voices.speak(l, frame, time.Now())
+		h.speak(l, frame, time.Now())
 	}
 }

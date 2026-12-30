@@ -21,10 +21,12 @@ var cfg = func() (c struct {
 	SpeedMin, SpeedMax, SpeedBonus             float64
 	LanesEasy, LanesHard, GapBase, GapPerSpeed float64
 	GapExtraEasy, GapExtraHard, LaneHalf       float64
-	CarrotChance, ReviveSeconds                float64
+	CarrotChance, ReviveSeconds, TreeChance    float64
 	MaxRevives                                 int
 	LevelRows, HighwayLanes                    int
 	LaterLanes                                 []int
+	WideLanes, SlopeRows                       int
+	WideSpeed                                  float64
 	Vehicles                                   map[string]size
 }) {
 	if err := json.Unmarshal(balanceJSON, &c); err != nil {
@@ -58,6 +60,8 @@ type Row struct {
 	Vehicles []Vehicle `json:"vehicles"`
 	Trees    []Tree    `json:"trees"`
 	Carrot   *int      `json:"carrot"`
+	// Slope: ряд на спуске. Кролик сбегает по нему сам, остановиться там нельзя.
+	Slope bool `json:"slope,omitempty"`
 
 	blocked map[int]bool
 	// carrotBack: когда съеденная морковка вырастет снова; 0, если она на месте.
@@ -71,6 +75,10 @@ type Road struct {
 	next                int
 	roadLeft, grassLeft int
 	pathCol             int
+	// wide: строится большая дорога, машины на ней медленнее.
+	wide bool
+	// slopes: уровни заканчиваются снежным спуском. Задаётся до первого ряда.
+	slopes bool
 }
 
 func newRoad(seed uint64) *Road {
@@ -98,6 +106,25 @@ func highway(level int) (start, end int) {
 	return end - slices.Max(cfg.LaterLanes), end
 }
 
+// highway учитывает спуск: зимой он стоит между большой дорогой и новым уровнем.
+func (r *Road) highway(level int) (start, end int) {
+	start, end = highway(level)
+	if r.slopes {
+		start, end = start-cfg.SlopeRows, end-cfg.SlopeRows
+	}
+	return start, end
+}
+
+// slopeEnd: если с этого ряда начинается спуск, возвращает первый ряд нового уровня.
+func (r *Road) slopeEnd(index int) (int, bool) {
+	if !r.slopes || index < 0 {
+		return 0, false
+	}
+	level := levelOf(index)
+	_, top := r.highway(level)
+	return level * cfg.LevelRows, index == top
+}
+
 func (r *Road) ensure(last int) {
 	for ; r.next <= last; r.next++ {
 		r.rows[r.next] = r.build(r.next)
@@ -109,11 +136,12 @@ func (r *Road) build(index int) *Row {
 	if index > 2 {
 		// Конец уровня: трава, широкая дорога, трава, а следующий ряд уже новый уровень.
 		level := levelOf(index)
-		start, end := highway(level)
-		if index == start-1 || index == end || index%cfg.LevelRows == 0 {
+		start, end := r.highway(level)
+		row.Slope = index > end
+		if index == start-1 || index >= end || index%cfg.LevelRows == 0 {
 			r.roadLeft, r.grassLeft = 0, 1
 		} else if index >= start {
-			r.roadLeft = end - index
+			r.roadLeft, r.wide = end-index, true
 		} else if r.roadLeft == 0 && r.grassLeft == 0 {
 			var lanes int
 			if level > 1 {
@@ -122,6 +150,7 @@ func (r *Road) build(index int) *Row {
 				lanes = r.intBetween(1, int(math.Round(lerp(cfg.LanesEasy, cfg.LanesHard, difficulty(index)))))
 			}
 			r.roadLeft, r.grassLeft = min(start-1-index, lanes), r.intBetween(1, 2)
+			r.wide = r.roadLeft >= cfg.WideLanes
 		}
 		if r.roadLeft > 0 {
 			row.Road = true
@@ -136,7 +165,7 @@ func (r *Road) build(index int) *Row {
 		r.fillGrass(row)
 	}
 
-	if index > 1 && r.rnd.Float64() < cfg.CarrotChance {
+	if index > 1 && !row.Slope && r.rnd.Float64() < cfg.CarrotChance {
 		free := []int{}
 		for c := -cfg.MaxCol + 1; c < cfg.MaxCol; c++ {
 			if !row.blocked[c] {
@@ -157,13 +186,15 @@ func (r *Road) fillGrass(row *Row) {
 		r.pathCol = min(cfg.MaxCol-1, max(-cfg.MaxCol+1, from+r.intBetween(-2, 2)))
 	}
 	lo, hi := min(from, r.pathCol), max(from, r.pathCol)
+	_, top := r.slopeEnd(index)
+	clear := row.Slope || top || (index >= 0 && index <= 2) || index%cfg.LevelRows == 0
 
 	for col := -15; col <= 15; col++ {
 		outside := col < -cfg.MaxCol || col > cfg.MaxCol
-		chance := 0.2
+		chance := cfg.TreeChance
 		if outside {
 			chance = 0.5
-		} else if (col >= lo && col <= hi) || (index >= 0 && index <= 2) || index%cfg.LevelRows == 0 {
+		} else if (col >= lo && col <= hi) || clear {
 			chance = 0
 		}
 		if index < 0 {
@@ -191,8 +222,12 @@ func (r *Road) fillRoad(row *Row) {
 	row.Dashes = r.roadLeft > 0
 	speed := round3(r.between(cfg.SpeedMin, cfg.SpeedMax) + d*cfg.SpeedBonus)
 	row.Velocity = speed
+	if r.wide {
+		// Просветы остаются как у быстрых машин, поэтому большую дорогу можно пройти.
+		row.Velocity = round3(speed * cfg.WideSpeed)
+	}
 	if r.rnd.IntN(2) == 0 {
-		row.Velocity = -speed
+		row.Velocity = -row.Velocity
 	}
 
 	kinds := []string{"car", "car", "taxi", "van", "truck", "bus"}
@@ -219,7 +254,7 @@ func (r *Road) fillRoad(row *Row) {
 
 func (r *Road) isBlocked(col, index int) bool {
 	row := r.rows[index]
-	return col < -cfg.MaxCol || col > cfg.MaxCol || row == nil || row.blocked[col]
+	return col < -cfg.MaxCol || col > cfg.MaxCol || row == nil || row.Slope || row.blocked[col]
 }
 
 // vehicleX: где машина в момент t. Она ездит по кругу от -LaneHalf до +LaneHalf.
@@ -232,6 +267,10 @@ func vehicleX(x0, velocity, t float64) float64 {
 	return x - cfg.LaneHalf
 }
 
+// hitSlack: на столько сервер добрее игры. Из-за задержки сети он видит кролика чуть не там,
+// где игрок, и касание по краю засчитывает только сама игра (World.hit).
+const hitSlack = 0.35
+
 // hit возвращает скорость машины, которая в момент t касается кролика в точке (x, z).
 func (r *Road) hit(x, z, t float64) (float64, bool) {
 	near := int(math.Round(-z / cfg.Tile))
@@ -242,8 +281,8 @@ func (r *Road) hit(x, z, t float64) (float64, bool) {
 		}
 		dz := math.Abs(z + float64(i)*cfg.Tile)
 		for _, v := range row.Vehicles {
-			if dz < v.halfWidth+cfg.RabbitHalfZ &&
-				math.Abs(x-vehicleX(v.X, row.Velocity, t)) < v.halfLength+cfg.RabbitHalfX {
+			if dz < v.halfWidth+cfg.RabbitHalfZ-hitSlack &&
+				math.Abs(x-vehicleX(v.X, row.Velocity, t)) < v.halfLength+cfg.RabbitHalfX-hitSlack {
 				return row.Velocity, true
 			}
 		}
@@ -258,14 +297,22 @@ func (r *Road) safeSpot(col, index int) (int, int) {
 			if r.rows[i].Road {
 				continue
 			}
-			for d := 0; d <= cfg.MaxCol*2; d++ {
-				for _, c := range []int{col - d, col + d} {
-					if !r.isBlocked(c, i) {
-						return c, i
-					}
-				}
+			if c, ok := r.freeCol(col, i); ok {
+				return c, i
 			}
 		}
 	}
 	return 0, 0
+}
+
+// freeCol: ближайшая к col свободная клетка ряда.
+func (r *Road) freeCol(col, index int) (int, bool) {
+	for d := 0; d <= cfg.MaxCol*2; d++ {
+		for _, c := range []int{col - d, col + d} {
+			if !r.isBlocked(c, index) {
+				return c, true
+			}
+		}
+	}
+	return 0, false
 }

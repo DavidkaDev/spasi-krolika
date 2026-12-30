@@ -32,7 +32,7 @@ func TestBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Top) != 10 || b.Top[1].Place != 2 || b.Top[2].Place != 2 || b.Top[3].Place != 4 {
+	if len(b.Top) != 12 || b.Top[1].Place != 2 || b.Top[2].Place != 2 || b.Top[3].Place != 4 {
 		t.Fatalf("unexpected top %+v", b.Top)
 	}
 	if want := (BoardYou{Place: 12, Best: 10, ToNext: 10, NextPlace: 11}); *b.You != want {

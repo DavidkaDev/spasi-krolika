@@ -57,8 +57,12 @@ type Player struct {
 	Balance int      `json:"balance"`
 	Owned   []string `json:"owned"`
 	Costume string   `json:"costume"`
-	Color   string   `json:"color"`
-	HasPin  bool     `json:"hasPin"`
+	// Helpers: сколько помощников лежит про запас.
+	Helpers map[string]int `json:"helpers"`
+	// Role: админ и заместители могут банить игроков.
+	Role   string `json:"role,omitempty"`
+	Color  string `json:"color"`
+	HasPin bool   `json:"hasPin"`
 }
 
 type Store struct{ db DB }
@@ -123,6 +127,11 @@ func (s *Store) Login(ctx context.Context, name, pin string, guestBest int) (str
 	if err := s.verifyPin(ctx, id, pin); err != nil {
 		return "", 0, err
 	}
+	if banned, err := s.banned(ctx, id); err != nil {
+		return "", 0, err
+	} else if banned {
+		return "", 0, errBanned
+	}
 	if _, err := s.db.ExecContext(ctx,
 		`UPDATE players SET best = CASE WHEN best < ?1 THEN ?1 ELSE best END WHERE id = ?2`, guestBest, id); err != nil {
 		return "", 0, err
@@ -183,7 +192,9 @@ func (s *Store) openSession(ctx context.Context, id int64) (string, int64, error
 
 func (s *Store) PlayerByToken(ctx context.Context, token string) (int64, error) {
 	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT player_id FROM sessions WHERE token = ?`, token).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT player_id FROM sessions s WHERE token = ?
+			AND NOT EXISTS (SELECT 1 FROM bans WHERE player_id = s.player_id)`, token).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, errNoPlayer
 	}
@@ -228,6 +239,9 @@ func (s *Store) Player(ctx context.Context, id int64) (*Player, error) {
 		return nil, err
 	}
 
+	if p.Role, err = s.role(ctx, id, p.Name); err != nil {
+		return nil, err
+	}
 	if err := s.loadShop(ctx, id, p); err != nil {
 		return nil, err
 	}

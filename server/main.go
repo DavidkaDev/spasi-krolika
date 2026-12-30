@@ -48,6 +48,10 @@ func main() {
 		return store.SaveGame(context.Background(), playerID, g)
 	})
 
+	// Зимой уровни заканчиваются снежным спуском, как и снег в игре: декабрь, январь, февраль.
+	month := time.Now().Month()
+	world.road.slopes = month == time.December || month <= time.February
+
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           newHandler(store, world, static),

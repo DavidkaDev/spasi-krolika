@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CFG, levelOf } from './config';
-import { VEHICLES, createCarrot, createFinish, createGround, createTree, createVehicle } from './models';
+import { VEHICLES, createCarrot, createFinish, createGround, createSlope, createTree, createVehicle } from './models';
+import { SLOPE_ANGLE, groundY } from './terrain';
 import { RoadBuilder, vehicleX, type RowSpec } from './road';
 
 export interface Vehicle {
@@ -133,14 +134,22 @@ export class World {
   private draw(spec: RowSpec) {
     const { index, road, velocity } = spec;
     const group = new THREE.Group();
-    group.position.z = rowZ(index);
+    group.position.set(0, groundY(index), rowZ(index));
+    if (spec.slope) {
+      // Ряд наклонён вперёд и чуть длиннее, чтобы на спуске не было щелей.
+      group.rotation.x = -SLOPE_ANGLE;
+      group.scale.z = 1 / Math.cos(SLOPE_ANGLE);
+    }
     const level = levelOf(index);
-    group.add(createGround(road ? 'road' : index % 2 === 0 ? 'grassA' : 'grassB', spec.dashes, level));
+    if (spec.slope) group.add(createSlope(index));
+    else group.add(createGround(road ? 'road' : index % 2 === 0 ? 'grassA' : 'grassB', spec.dashes, level));
     if (index > 0 && index % CFG.levelRows === 0) group.add(createFinish());
     const row: Row = { index, road, group, velocity, blocked: new Set(), carrot: null, vehicles: [] };
 
+    if (spec.slope) for (let c = -CFG.maxCol; c <= CFG.maxCol; c++) row.blocked.add(c);
     for (const { col, variant, turn, scale } of spec.trees) {
-      const tree = createTree(variant, level);
+      // Спуски бывают только зимой, а первый уровень зимой снежный.
+      const tree = createTree(variant, spec.slope ? 1 : level);
       tree.position.x = col * CFG.tile;
       tree.rotation.y = turn;
       tree.scale.setScalar(scale);
