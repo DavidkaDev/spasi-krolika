@@ -361,9 +361,9 @@ func (w *World) again(r *runner) {
 	}
 }
 
-// canRevive: на первом уровне возрождений мало, дошедшим дальше их не считают.
+// canRevive: возрождений за забег maxRevives, на любом уровне.
 func (r *runner) canRevive() bool {
-	return r.revives < cfg.MaxRevives || levelOf(r.score) > 1
+	return r.revives < cfg.MaxRevives
 }
 
 func (w *World) revive(r *runner) {

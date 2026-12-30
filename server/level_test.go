@@ -47,27 +47,29 @@ func TestLevels(t *testing.T) {
 	}
 }
 
-// Кто прошёл первый уровень, возрождается сколько угодно раз.
-func TestFreeRevives(t *testing.T) {
-	w, _ := testWorld(3)
-	p := &fakePeer{}
-	w.join(1, "Аня", "cap", "#ff0000", p)
-	r := w.runners[1]
-	r.score = cfg.LevelRows
-	for i := 1; i <= 4; i++ {
-		r.row = 3
-		for !w.road.rows[r.row].Road {
-			r.row++
-		}
-		for j := 0; r.state == alive && j < 1000; j++ {
-			w.skip(0.05)
-		}
-		if n, m := count[deadMsg](p); n != i || !m.Offer {
-			t.Fatalf("dead %d %+v", n, m)
+// Возрождение одно за забег и на первом уровне, и дальше.
+func TestOneRevive(t *testing.T) {
+	for _, score := range []int{0, cfg.LevelRows, 3 * cfg.LevelRows} {
+		w, _ := testWorld(3)
+		p := &fakePeer{}
+		w.join(1, "Аня", "cap", "#ff0000", p)
+		r := w.runners[1]
+		r.score = score
+		w.with(1, p, func(r *runner) { w.crash(r, 5) })
+		if _, m := count[deadMsg](p); !m.Offer {
+			t.Fatalf("score %d: no revive offered", score)
 		}
 		w.with(1, p, w.revive)
-		if r.state != alive || r.score != cfg.LevelRows {
-			t.Fatalf("revive %d: state %v score %d", i, r.state, r.score)
+		if r.state != alive || r.score != score {
+			t.Fatalf("score %d: state %v score %d", score, r.state, r.score)
+		}
+		w.with(1, p, func(r *runner) { w.crash(r, 5) })
+		if n, m := count[deadMsg](p); n != 2 || m.Offer {
+			t.Fatalf("score %d: second revive offered", score)
+		}
+		w.with(1, p, w.revive)
+		if r.state != out {
+			t.Fatalf("score %d: revived twice", score)
 		}
 	}
 }

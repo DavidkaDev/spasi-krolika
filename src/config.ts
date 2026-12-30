@@ -16,7 +16,7 @@ import shared from '../server/balance.json';
  * - просвет между машинами = gapBase + скорость * gapPerSpeed + случайная добавка до gapExtra
  * - laneHalf: машины ездят по кругу от -laneHalf до +laneHalf
  * - treeChance: как часто деревья стоят на поле, где ходит кролик
- * - reviveSeconds: время на выбор; maxRevives: возрождений на первом уровне, дальше без ограничений
+ * - reviveSeconds: время на выбор; maxRevives: возрождений за забег
  */
 export const CFG = {
   ...shared,

@@ -151,9 +151,7 @@ function draw() {
     $('text').textContent = online && score ? 'Возвращаемся на дорогу…' : 'Заходим…';
   } else if (offering) {
     $('title').textContent = 'Кролика сбили';
-    $('text').textContent = `Пройдено: ${rows(score)}. ${
-      levelOf(score) > 1 ? 'Теперь можно возрождаться сколько угодно раз.' : 'Можно продолжить с этого места.'
-    }`;
+    $('text').textContent = `Пройдено: ${rows(score)}. Можно один раз продолжить с этого места.`;
     $('seconds').textContent = String(secondsLeft);
     $('time-bar').style.transform = `scaleX(${(secondsLeft - 1) / (CFG.reviveSeconds - 1)})`;
   } else if (state === 'over') {
@@ -342,8 +340,7 @@ game.onCrash = () => {
   clearTimeout(boomTimer);
   boomTimer = window.setTimeout(() => (box.hidden = true), 1100);
 };
-game.onLevel = (level) =>
-  banner(`Уровень ${level}!`, level === 2 ? 'Теперь возрождайся сколько угодно' : 'Машины едут быстрее');
+game.onLevel = (level) => banner(`Уровень ${level}!`, 'Машины едут быстрее');
 
 let bannerTimer = 0;
 function banner(title: string, text: string) {
