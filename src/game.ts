@@ -14,7 +14,7 @@ import { Snow } from './snow';
 import { groundAt, groundY, isSlopeTop, terrain } from './terrain';
 import { World } from './world';
 
-export type State = 'menu' | 'joining' | 'playing' | 'crashed' | 'offer' | 'ad' | 'over' | 'watching';
+export type State = 'menu' | 'joining' | 'playing' | 'crashed' | 'offer' | 'over' | 'watching';
 
 export interface Snapshot {
   state: State;
@@ -388,7 +388,7 @@ export class Game {
 
   /** Заканчивает игру по желанию игрока: только после этого показываются итоги. */
   quit() {
-    if (!this.link || !['playing', 'crashed', 'offer', 'ad'].includes(this.state)) return;
+    if (!this.link || !['playing', 'crashed', 'offer'].includes(this.state)) return;
     this.link.quit();
     this.closeRun();
   }
@@ -637,24 +637,16 @@ export class Game {
     this.setState('offer');
   }
 
-  /** Игрок выбрал рекламу: отсчёт останавливается до её конца. */
-  watchAd() {
-    if (this.state !== 'offer') return false;
-    this.link?.watchAd();
-    this.setState('ad');
-    return true;
-  }
-
   /** Продолжает ту же игру с ближайшей безопасной клетки. */
   revive() {
-    if (this.state !== 'ad') return;
+    if (this.state !== 'offer') return;
     this.setState('joining');
     this.link?.revive();
   }
 
   /** Игрок не стал возрождаться: результат засчитан, дальше новый забег. */
   finish() {
-    if (this.state !== 'crashed' && this.state !== 'offer' && this.state !== 'ad') return;
+    if (this.state !== 'crashed' && this.state !== 'offer') return;
     this.link?.quit();
     this.restart();
   }

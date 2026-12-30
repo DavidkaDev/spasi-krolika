@@ -177,10 +177,6 @@ export class Online {
     this.send({ k: 'chat', text });
   }
 
-  watchAd() {
-    this.send({ k: 'ad' });
-  }
-
   revive() {
     this.send({ k: 'revive' });
   }

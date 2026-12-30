@@ -2,7 +2,6 @@ import '@fontsource-variable/rubik';
 import './style.css';
 import helpers from '../server/helpers.json';
 import { Account, ROLE_NAMES } from './account';
-import { showRewardedAd } from './ads';
 import { drawBoard, goal } from './board';
 import { Chat } from './chat';
 import { CFG, levelOf } from './config';
@@ -175,7 +174,7 @@ function draw() {
   drawHelpers();
   chat.setOnline(shown.online);
   if (view === 'shop') shop.draw();
-  game.sound.setQuiet(state === 'crashed' || offering || state === 'ad' || state === 'over' || voice.talking.length > 0);
+  game.sound.setQuiet(state === 'crashed' || offering || state === 'over' || voice.talking.length > 0);
   drawVoice();
   fit();
 }
@@ -605,11 +604,7 @@ $('board-open').addEventListener('click', () => {
 $('board-close').addEventListener('click', () => show('main'));
 wide.addEventListener('change', () => show(view === 'board' ? 'main' : view));
 
-$('revive').addEventListener('click', async () => {
-  if (!game.watchAd()) return;
-  if (await showRewardedAd()) game.revive();
-  else game.finish();
-});
+$('revive').addEventListener('click', () => game.revive());
 $('give-up').addEventListener('click', () => game.finish());
 // Вкладку закрыли во время выбора: результат не должен пропасть.
 window.addEventListener('pagehide', () => {

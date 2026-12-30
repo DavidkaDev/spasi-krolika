@@ -28,9 +28,8 @@ const (
 	// Сколько кролик ждёт игрока, у которого пропала связь.
 	lostGrace = 10.0
 	idleLimit = 180.0
-	// Запас к отсчёту возрождения на сеть, и сколько может идти реклама.
+	// Запас на задержку сети при возрождении.
 	offerGrace = 3.0
-	adLimit    = 90.0
 )
 
 // peer: соединение игрока. Методы не блокируются.
@@ -359,12 +358,6 @@ func (w *World) hit(r *runner, velocity, t float64) {
 func (w *World) again(r *runner) {
 	if r.state == out {
 		w.spawn(r)
-	}
-}
-
-func (w *World) watchAd(r *runner) {
-	if r.state == dead {
-		r.deadline = w.now + adLimit
 	}
 }
 

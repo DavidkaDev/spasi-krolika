@@ -238,8 +238,6 @@ func (a *API) receive(c *client, in inbound) bool {
 			c.send(pongMsg{"pong", in.C, a.world.clock()})
 		case "hop":
 			a.world.hop(run, hop{in.N, in.Dir, in.T})
-		case "ad":
-			a.world.watchAd(run)
 		case "revive":
 			a.world.revive(run)
 		case "quit":

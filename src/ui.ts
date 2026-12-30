@@ -32,7 +32,6 @@ const ICONS = {
   user: '<circle cx="12" cy="8" r="4" /><path d="M4.500 20.500c0-4.500 3.500-6.500 7.500-6.500s7.500 2 7.500 6.500" />',
   swap: '<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />',
   lock: '<rect x="5" y="10.500" width="14" height="10" rx="2.500" /><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3M12 14.500v2" />',
-  film: '<rect x="2.500" y="5" width="19" height="14" rx="3" /><path d="M10 9v6l5-3Z" fill="currentColor" />',
   voice: '<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500Z" /><path d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11" />',
   silent: '<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500ZM16 9.500l5 5M21 9.500l-5 5" />',
   flag: '<path d="M5 21V4M5 4.500c5-2.500 8 2.500 14 0v9c-6 2.500-9-2.500-14 0" />',

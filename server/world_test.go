@@ -218,8 +218,9 @@ func TestCrashReviveFinish(t *testing.T) {
 	for i := 0; r.state == alive && i < 1000; i++ {
 		w.skip(0.05)
 	}
-	w.with(1, p, w.watchAd)
-	w.skip(30)
+	if r.state != dead {
+		t.Fatal("expected a revive offer after the crash")
+	}
 	w.with(1, p, w.revive)
 	if r.state != alive || w.road.rows[r.row].Road || w.road.isBlocked(r.col, r.row) {
 		t.Fatalf("bad revive: state %v row %d", r.state, r.row)
