@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -214,6 +215,18 @@ func (a *API) ban(w http.ResponseWriter, r *http.Request, id int64) {
 		a.voices.kick(target)
 	}
 	a.replyBans(w, r)
+}
+
+// autoBan: игра сама банит того, кто ругается в чате. Простить его может админ или заместитель.
+func (a *API) autoBan(id int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.store.SetBan(ctx, id, true); err != nil {
+		log.Printf("auto ban: %v", err)
+		return
+	}
+	a.world.ban(id)
+	a.voices.kick(id)
 }
 
 // deputy: админ назначает заместителя или снимает его.

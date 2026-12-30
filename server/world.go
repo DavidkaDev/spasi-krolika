@@ -121,7 +121,9 @@ type World struct {
 	saves   sync.WaitGroup
 	closed  bool
 	chatLog []chatLine
-	chatID  int
+	// swears: сколько сообщений с матом написал игрок.
+	swears map[int64]int
+	chatID int
 }
 
 func newWorld(seed uint64, save func(int64, Game) error) *World {

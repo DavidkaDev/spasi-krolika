@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -19,11 +20,11 @@ func TestCleanChat(t *testing.T) {
 		"рубль и корабля хлеб 100": "рубль и корабля хлеб 100",
 		"\u200b": "",
 	} {
-		if got := cleanChat(in); got != want {
+		if got, _ := cleanChat(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
-	if got := cleanChat(strings.Repeat("я", 500)); len([]rune(got)) != maxChatRunes {
+	if got, _ := cleanChat(strings.Repeat("я", 500)); len([]rune(got)) != maxChatRunes {
 		t.Errorf("long message: %d", len([]rune(got)))
 	}
 }
@@ -55,4 +56,56 @@ func TestChat(t *testing.T) {
 	if _, m := count[unchatMsg](c); len(m.IDs) != int(chatBurst) || len(w.chatLog) != 1 {
 		t.Fatalf("banned messages stay: %+v", m)
 	}
+}
+
+// За мат сначала предупреждение, потом бан. Обычные слова, ссылки и роли бан не дают.
+func TestSwearing(t *testing.T) {
+	w, _ := testWorld(1)
+	say := func(id int64, p *fakePeer, text string) (ban bool) {
+		w.skip(3)
+		w.with(id, p, func(r *runner) { ban = w.chat(r, text) })
+		return
+	}
+	a, d := &fakePeer{}, &fakePeer{}
+	w.enter(1, &Player{Name: "Аня", Costume: "cap", Color: "#ff0000"}, a, false)
+	w.enter(2, &Player{Name: "Зам", Costume: "cap", Color: "#ff0000", Role: roleDeputy}, d, false)
+	for _, text := range []string{"привет", "https://a.b/c", "+7 707 123 45 67", "сухая команда"} {
+		if say(1, a, text) || w.swears[1] != 0 {
+			t.Fatalf("%q is not swearing", text)
+		}
+	}
+	if say(1, a, "ты сука") {
+		t.Fatal("banned without a warning")
+	}
+	if _, m := count[noHelpMsg](a); m.K != "slow" || !strings.Contains(m.Text, "бан") {
+		t.Fatalf("no warning: %+v", m)
+	}
+	if say(1, a, "ладно") || !say(1, a, "х у й") {
+		t.Fatal("must be banned for the second time only")
+	}
+	for range 3 {
+		if say(2, d, "ты сука") {
+			t.Fatal("deputy banned automatically")
+		}
+	}
+}
+
+func TestAutoBan(t *testing.T) {
+	store := openTest(t, filepath.Join(t.TempDir(), "t.db"))
+	world := newWorld(1, func(int64, Game) error { return nil })
+	a := &API{store: store, world: world}
+	h := newHandler(store, world, t.TempDir())
+	bad := call(t, h, "POST", "/api/login", "", login("Вредина", testPin), 200)
+	id, err := store.PlayerByToken(t.Context(), bad.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &fakePeer{}
+	world.join(id, "Вредина", "cap", "#ff0000", p)
+	a.autoBan(id)
+	if p.dropped != "banned" {
+		t.Fatalf("still in the game: %q", p.dropped)
+	}
+	call(t, h, "GET", "/api/me", bad.Token, nil, 401)
+	raw(t, h, "/api/login", login("Вредина", testPin), 403)
 }

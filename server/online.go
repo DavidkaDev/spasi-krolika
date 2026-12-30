@@ -231,6 +231,7 @@ func (a *API) receive(c *client, in inbound) bool {
 		a.help(c, in.Item)
 		return true
 	}
+	swears := false
 	a.world.with(c.id, c, func(run *runner) {
 		switch in.K {
 		case "ping":
@@ -248,10 +249,13 @@ func (a *API) receive(c *client, in inbound) bool {
 		case "hit":
 			a.world.hit(run, in.V, in.T)
 		case "chat":
-			a.world.chat(run, in.Text)
+			swears = a.world.chat(run, in.Text)
 		case "spawn":
 			a.world.again(run)
 		}
 	})
+	if swears {
+		a.autoBan(c.id)
+	}
 	return true
 }

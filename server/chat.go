@@ -16,6 +16,8 @@ const (
 	// Подряд можно написать chatBurst сообщений, дальше одно в 2 секунды.
 	chatRate  = 0.5
 	chatBurst = 4.0
+	// За первый мат предупреждаем, за сообщение с матом номер swearLimit баним.
+	swearLimit = 2
 )
 
 type chatLine struct {
@@ -39,10 +41,24 @@ type unchatMsg struct {
 	IDs []int  `json:"ids"`
 }
 
-func (w *World) chat(r *runner, text string) {
-	text = cleanChat(text)
+// chat рассылает сообщение всем. true: игрок снова ругается матом, его пора забанить.
+func (w *World) chat(r *runner, text string) bool {
+	text, swore := cleanChat(text)
 	if text == "" {
-		return
+		return false
+	}
+	// Админа и заместителей игра сама не банит, это решает админ.
+	if swore && r.role == "" {
+		if w.swears == nil {
+			w.swears = map[int64]int{}
+		}
+		w.swears[r.playerID]++
+		if w.swears[r.playerID] >= swearLimit {
+			// После прощения снова сначала предупреждение.
+			delete(w.swears, r.playerID)
+			return true
+		}
+		r.conn.send(noHelpMsg{"slow", "Не ругайся! За следующее плохое слово будет бан"})
 	}
 	r.chatAllowance = min(chatBurst, r.chatAllowance+(w.now-r.chatAt)*chatRate)
 	if r.chatAt == 0 {
@@ -51,7 +67,7 @@ func (w *World) chat(r *runner, text string) {
 	r.chatAt = w.now
 	if r.chatAllowance < 1 {
 		r.conn.send(noHelpMsg{"slow", "Подожди немного и напиши снова"})
-		return
+		return false
 	}
 	r.chatAllowance--
 	w.chatID++
@@ -61,6 +77,7 @@ func (w *World) chat(r *runner, text string) {
 		w.chatLog = w.chatLog[1:]
 	}
 	w.everyone(chatMsg{"chat", []chatLine{line}})
+	return false
 }
 
 // setRole: игрока назначили заместителем или сняли, пока он в игре.
@@ -111,8 +128,8 @@ func (w *World) unchat(playerID int64) {
 // В игру играют дети: ссылки и телефоны в чате тоже скрываем.
 var private = regexp.MustCompile(`(?i)(https?://|www\.)\S+|\S+\.(ru|com|kz|net|org|me)(/\S*)?($|\s)|\+?\d([\s()-]*\d){6,}`)
 
-// cleanChat убирает лишнее и закрывает звёздочками мат, ссылки и телефоны.
-func cleanChat(raw string) string {
+// cleanChat убирает лишнее и закрывает звёздочками мат, ссылки и телефоны. swore: в сообщении был мат.
+func cleanChat(raw string) (clean string, swore bool) {
 	raw = strings.Map(func(c rune) rune {
 		if unicode.IsSpace(c) {
 			return ' '
@@ -137,15 +154,15 @@ func cleanChat(raw string) string {
 			end++
 		}
 		if end-i >= 3 && rude(strings.Join(words[i:end], "")) {
-			out = append(out, "***")
+			out, swore = append(out, "***"), true
 			i = end - 1
 			continue
 		}
 		if rude(words[i]) {
-			out = append(out, "***")
+			out, swore = append(out, "***"), true
 			continue
 		}
 		out = append(out, words[i])
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, " "), swore
 }
